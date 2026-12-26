@@ -135,7 +135,7 @@ function renderDay(day) {
   const done=isDone(day);
   const restored=Object.keys(state.restored);
   const practiceTasks=tasksFor(day).map(task=>({key:task.key,ids:qs(task.text)})).filter(task=>task.ids.length);
-  const practiceIds=[...new Set(practiceTasks.flatMap(task=>task.ids))];
+  const practiceIds=[...new Set([...restored,...practiceTasks.flatMap(task=>task.ids)])];
   return `<article id="day-detail" class="card day-card">
   <div class="day-top"><div><div class="eyebrow">${zhDate(day.date)} · ${weekday(day.date)} · ${day.type}</div><h2>${day.title}</h2><p>${day.goal}</p></div>
   <div class="day-time">${minutes(day)===180?"3 小时":"1 小时"}</div></div>
@@ -147,9 +147,6 @@ function renderDay(day) {
   ${btn("flag",state.flags[day.id]?"已标记待复盘":"标记待复盘",`data-id="${day.id}" aria-pressed="${Boolean(state.flags[day.id])}"`,`button small ${state.flags[day.id]?"flagged":""}`)}
   ${btn("done-day",done?"当天已完成":"标记当天完成",`data-id="${day.id}" aria-pressed="${done}"`,`button small ${done?"active-filter":""}`)}
   </div>
-  ${restored.length?`<details class="card expand"><summary>恢复的练习题（${restored.length}）</summary>
-    <div class="lesson-content">${btn("restored-set","开始练习恢复的题","","button small solid")}
-    <ul>${restored.map(id=>`<li>${row(byKey.get(id))}</li>`).join("")}</ul></div></details>`:""}
   <details class="lesson" ${day.type==="补知识"?"open":""}><summary>今日知识卡 · ${name}</summary><div class="lesson-content">
     <p>${body}</p>
     <figure class="math-diagram"><canvas width="880" height="356" role="img" data-diagram="${lesson.diagram}" aria-label="${diagramNotes[lesson.diagram]}"></canvas><figcaption>${diagramNotes[lesson.diagram]}</figcaption></figure>
@@ -326,7 +323,7 @@ function restoreError(id) {
   state.restored[id]=true;
   storeState();
   render();
-  notify("已移出错题本。可在每日计划的「恢复的练习题」里继续做。");
+  notify("已移出错题本。下次点「做今日真题」即可继续练习。");
 }
 function startQuestions(ids,scheduledTasks=[]) {
   const all=[...new Set(ids)].filter(id=>byKey.has(id));
@@ -676,8 +673,7 @@ document.addEventListener("click",event=>{
       $("[data-action='done-day']")?.focus({preventScroll:true});
       break;
     }
-    case "practice-task":startQuestions(group(),taskIds.split(","));break;
-    case "restored-set":startQuestions(Object.keys(state.restored));break;
+    case "practice-task":startQuestions(group(),taskIds.split(",").filter(Boolean));break;
     case "question":startQuestions([id]);break;
     case "bank-set":case "error-set":startQuestions(group());break;
     case "daily-queue":if(due().length) startQuestions(due().slice(0,5).map(([k])=>k));else{errorFilter="pending";nav("errors");}break;
