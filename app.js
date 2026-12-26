@@ -47,8 +47,6 @@ const badge = (s,cls="") => `<span class="badge ${cls}">${esc(s)}</span>`;
 const row = q => `${q.year} 年 ${q.form?variantForms[q.form].label:"标准卷"} · 第 ${q.number} 题`;
 const paperUrl = year => `https://live.poshenloh.com/images/past-contests/pdf/amc8-${year}-exam.pdf`;
 const paperQuestionUrl = q => paperUrl(q.year)+"#page="+getPage(q);
-const solutionUrl = (year,number) => `https://www.thethinkacademy.com/blog/amc-8-past-papers-${year}-problem-${number}/`;
-const solutionYear = year => `https://live.poshenloh.com/past-contests/amc8/${year}/solutions`;
 function storeState() {
   try { localStorage.setItem(key,JSON.stringify(state)); }
   catch { notify("浏览器无法保存。请用网页底部的「导出备份」保留记录。"); }
@@ -349,11 +347,13 @@ function variantPaperShell(q) {
   ${form.continuation?.includes(q.number)&&form.images[page]?`<img src="${form.images[page]}" alt="本题选项续页">`:""}</div>`}
   </div>`;
 }
+function solutionText(q) {
+  const solutions=q.form?regionalSolutions[q.form]:standardSolutions[q.year];
+  const text=solutions?.[q.number-1]||"这道题的解法待核对。";
+  return `<p class="solution-text">${esc(text)}</p>`;
+}
 function questionFeedback(q,result) {
   const form=q.form?variantForms[q.form]:null;
-  const explanation=form
-    ?`<p>这套卷暂无已核对的逐题解析。</p>`
-    :`<div class="actions">${link(solutionUrl(q.year,q.number),"看单题解析 ↗","button small")}${link(solutionYear(q.year),"看整卷解析 ↗","button small ghost")}</div>`;
   const feedback=result?(result.correct===null?"本次作答已保存":result.correct?"答对":"已加入错题复测"):"";
   return `<div class="feedback">
     <details><summary>答案</summary><div class="feedback-content">
@@ -361,7 +361,7 @@ function questionFeedback(q,result) {
         <strong>${q.answer?"正确选项 "+q.answer:"答案待核对"}</strong>${feedback?" · "+feedback:""}</p>
       ${form?.keySource?link(form.keySource,"查看本卷答案来源 ↗","button small ghost"):""}
     </div></details>
-    <details><summary>解析</summary><div class="feedback-content">${explanation}</div></details>
+    <details><summary>解析</summary><div class="feedback-content">${solutionText(q)}</div></details>
   </div>`;
 }
 function openQuestion() {
@@ -474,7 +474,12 @@ function showMockResult(year) {
       <table class="paper-table"><thead><tr><th>真题</th><th>我的作答</th><th>正确选项</th><th>结果</th></tr></thead><tbody>
       ${m.items.map(a=>`<tr><td>${row(byKey.get(a.id))}</td><td>${a.choice||"空"}</td><td>${byKey.get(a.id).answer}</td><td>${a.correct?a.guessed?"猜对":"正确":btn("question","重做",`data-id="${a.id}"`,"button small")}</td></tr>`).join("")}</tbody></table>
     </div></details>
-    <details><summary>整卷解析</summary><div class="feedback-content">${link(solutionYear(year),"查看解析 ↗","button small")}</div></details>
+    <details><summary>整卷解析</summary><div class="feedback-content mock-solutions">
+      ${m.items.map(a=>{
+        const q=byKey.get(a.id);
+        return `<details><summary>第 ${q.number} 题</summary><div class="feedback-content">${solutionText(q)}</div></details>`;
+      }).join("")}
+    </div></details>
   </div><div class="actions">${btn("open-errors","去错题本","","button small solid")}</div>`);
 }
 function editError(id) {
