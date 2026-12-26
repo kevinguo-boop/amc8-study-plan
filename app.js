@@ -326,8 +326,19 @@ function restoreError(id) {
 function startQuestions(ids,scheduledTasks=[]) {
   const all=[...new Set(ids)].filter(id=>byKey.has(id));
   if(!all.length) {notify("当前没有可练的题目。");return;}
-  session={mode:"question",ids:all,index:0,scheduledTasks,results:[]};
+  session={mode:"question",ids:all,index:0,scheduledTasks,daily:view==="plan",choices:[],results:[]};
   openQuestion();
+}
+function goQuestion(index) {
+  if(session?.mode!=="question"||index<0||index>=session.ids.length) return;
+  const choice=$("#question-form [name='choice']:checked");
+  if(choice) session.choices[session.index]=choice.value;
+  session.index=index;
+  openQuestion();
+  modal.scrollTop=0;
+  const title=$(".dialog-head h2",modal);
+  title.tabIndex=-1;
+  title.focus({preventScroll:true});
 }
 function variantPaperShell(q) {
   const form=variantForms[q.form], page=form.pages[q.number-1];
@@ -368,9 +379,16 @@ function openQuestion() {
   const q=byKey.get(session.ids[session.index]);
   session.year=q.year;
   session.number=q.number;
+  const {daily,index,ids,choices,results}=session;
   const result=session.results[session.index];
   const review=state.errors[q.key];
-  const isLast=session.index===session.ids.length-1;
+  const isLast=index===ids.length-1;
+  const complete=ids.every((_,i)=>results[i]);
+  const dailyNavigation=daily?`<nav class="actions" style="margin-top:10px" aria-label="习题导航">
+    ${btn("question-prev","上一题",index===0?"disabled":"")}
+    ${btn("question-next","下一题",isLast?"disabled":"")}
+    ${complete?btn("finish-set","完成这一组","","button solid"):isLast&&result?btn("finish-set","返回未完成题","","button small"):""}
+  </nav>`:"";
   openModal(`${heading(row(q))}<div class="practice-grid"><div class="practice-material">
     ${q.form?variantPaperShell(q):paperShell()}${questionFeedback(q,result)}
     </div><div>
@@ -378,14 +396,13 @@ function openQuestion() {
     <p class="muted">本组第 ${session.index+1} / ${session.ids.length} 道</p>
     ${review&&!result?`<p class="muted">复测 ${review.stage}/3</p>`:""}
     ${result?`<p class="submission" role="status">已保存 · ${result.choice?"本次作答 "+result.choice:"本题未作答"}${result.guessed?" · 已标记猜题":""}</p>
-      <div class="actions">${btn("mark-question","加入错题",`data-id="${q.key}"`,"button small")}</div>
-      <div class="actions" style="margin-top:10px">${isLast?btn("finish-set","完成这一组","","button solid"):btn("question-next","下一道","","button solid")}</div>`
+      ${daily?"":`<div class="actions">${btn("mark-question","加入错题",`data-id="${q.key}"`,"button small")}</div>
+      <div class="actions" style="margin-top:10px">${isLast?btn("finish-set","完成这一组","","button solid"):btn("question-next","下一道","","button solid")}</div>`}`
       :`<form id="question-form"><fieldset style="padding:0;border:0;margin:8px 0"><legend>选择 A–E 中的一项</legend><div class="option-group">
-        ${[..."ABCDE"].map(letter=>`<label><input type="radio" name="choice" value="${letter}" required>${letter}</label>`).join("")}</div></fieldset>
-        <label class="check-line"><input type="checkbox" name="guessed">这一题是猜的</label>
-        <div class="actions"><button class="button solid" type="submit">提交作答</button>${btn("question-skip","先记为未答")}
-        ${btn("mark-question","标记复盘",`data-id="${q.key}"`,"button small")}</div></form>`}
-    </div></div>`,true);
+        ${[..."ABCDE"].map(letter=>`<label><input type="radio" name="choice" value="${letter}" required${choices[index]===letter?" checked":""}>${letter}</label>`).join("")}</div></fieldset>
+        ${daily?"":'<label class="check-line"><input type="checkbox" name="guessed">这一题是猜的</label>'}
+        <div class="actions"><button class="button solid" type="submit">提交作答</button>${daily?"":btn("question-skip","先记为未答")+btn("mark-question","标记复盘",`data-id="${q.key}"`,"button small")}</div></form>`}
+    ${dailyNavigation}</div></div>`,true);
   if(!q.form) drawPaper();
   else {
     const pane=$("#variant-stage"), img=pane?.querySelector("img");
@@ -402,7 +419,9 @@ function submitQuestion(choice,guessed=false) {
 }
 function finishSet() {
   if(session?.mode!=="question") return;
-  const {results,scheduledTasks}=session;
+  const {results,scheduledTasks,ids}=session;
+  const missing=ids.findIndex((_,i)=>!results[i]);
+  if(missing>=0) {goQuestion(missing);return;}
   const done=results.filter(r=>r.correct&&!r.guessed).length;
   const ungraded=results.filter(r=>r.correct===null).length;
   for(const task of scheduledTasks) if(taskKeys.has(task)) state.done[task]=true;
@@ -684,7 +703,8 @@ document.addEventListener("click",event=>{
     case "daily-queue":if(due().length) startQuestions(due().slice(0,5).map(([k])=>k));else{errorFilter="pending";nav("errors");}break;
     case "daily-extra":dailyExtra(Number(id));break;
     case "question-skip":submitQuestion("");break;
-    case "question-next":session.index++;openQuestion();break;
+    case "question-prev":goQuestion(session.index-1);break;
+    case "question-next":goQuestion(session.index+1);break;
     case "finish-set":finishSet();break;
     case "mark-question":markQuestion(id);notify("已标记，明天可以复测。");break;
     case "variation":variation(id);break;
