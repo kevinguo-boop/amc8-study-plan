@@ -108,8 +108,8 @@ function renderPlan() {
     <div class="week-label">${week.dates}</div><div class="week-grid">
     ${weeks.map((_,index)=>`<button type="button" data-action="week" data-week="${index}" aria-pressed="${day.week===index}">第 ${index+1} 周</button>`).join("")}</div>
     <div class="day-list">${days.map(d=>{
-      const status=isDone(d)?"已完成":state.flags[d.id]?"待复盘":tasksFor(d).some(task=>state.done[task.key])?"进行中":"";
-      return `<button type="button" class="day-nav ${isDone(d)?"done":""} ${state.flags[d.id]?"flagged":""}" data-action="day" data-id="${d.id}" aria-label="${zhDate(d.date)} ${weekday(d.date)} ${d.title}${status?"，"+status:""}" ${d.id===selected?'aria-current="date"':""}>
+      const status=isDone(d)?"已完成":tasksFor(d).some(task=>state.done[task.key])?"进行中":"";
+      return `<button type="button" class="day-nav ${isDone(d)?"done":""}" data-action="day" data-id="${d.id}" aria-label="${zhDate(d.date)} ${weekday(d.date)} ${d.title}${status?"，"+status:""}" ${d.id===selected?'aria-current="date"':""}>
         <span class="date">${zhDate(d.date)}</span><span class="title">${d.title}</span>
         <span class="state">${status||(d.mock?"模考":"·")}</span></button>`;
     }).join("")}</div><div class="exam"><strong>正式考试 · 1/22 周五</strong><p>17:00–17:40（阿思丹大陆场）</p></div>
@@ -141,8 +141,6 @@ function renderDay(day) {
   ${day.mock?btn("mock",`开始 ${day.mock} 真题`,`data-year="${day.mock}"`,"button small solid"):""}
   ${practiceIds.length?btn("practice-task",`做今日真题（${practiceIds.length} 道）`,`data-ids="${practiceIds.join(",")}" data-task-ids="${practiceTasks.map(task=>task.key).join(",")}"`,"button small"):""}
   ${!day.mock?btn("daily-extra","按今日重点练新题",`data-id="${day.id}"`,"button small"): ""}
-  ${btn("daily-queue",`做今日错题${due().length?`（${due().length}）`:""}`,"","button small")}
-  ${btn("flag",state.flags[day.id]?"已标记待复盘":"标记待复盘",`data-id="${day.id}" aria-pressed="${Boolean(state.flags[day.id])}"`,`button small ${state.flags[day.id]?"flagged":""}`)}
   ${btn("done-day",done?"当天已完成":"标记当天完成",`data-id="${day.id}" aria-pressed="${done}"`,`button small ${done?"active-filter":""}`)}
   </div>
   <details class="lesson" ${day.type==="补知识"?"open":""}><summary>今日知识卡 · ${name}</summary><div class="lesson-content">
@@ -685,7 +683,6 @@ document.addEventListener("click",event=>{
     case "today":if(isBreak(today())) notify("1 月 16–21 日没有学习任务。");else goDay(nextDay().id,true);break;
     case "week":goDay(plan.find(d=>d.week===Number(week)).id);$("[data-week='"+week+"']")?.focus({preventScroll:true});break;
     case "day":goDay(Number(id));$("[data-action='day'][data-id='"+id+"']")?.focus({preventScroll:true});break;
-    case "flag":state.flags[id]=!state.flags[id];storeState();render();break;
     case "done-day": {
       const day=plan.find(d=>d.id===Number(id));
       if(!day) break;
@@ -700,7 +697,6 @@ document.addEventListener("click",event=>{
     case "practice-task":startQuestions(group(),taskIds.split(",").filter(Boolean));break;
     case "question":startQuestions([id]);break;
     case "bank-set":case "error-set":startQuestions(group());break;
-    case "daily-queue":if(due().length) startQuestions(due().slice(0,5).map(([k])=>k));else{errorFilter="pending";nav("errors");}break;
     case "daily-extra":dailyExtra(Number(id));break;
     case "question-skip":submitQuestion("");break;
     case "question-prev":goQuestion(session.index-1);break;
