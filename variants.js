@@ -40,8 +40,9 @@ const variantForms = {
   },
   "tw26": {
     year:2026,label:"台湾地区卷",source:"https://www.99cef.org.tw/maa-amc/",keySource:"https://www.99cef.org.tw/13403/",
-    detail:"承办方公开的完整中文原卷与答案均已核对。题源要求在独立标签页打开。因为该卷的题序与中国大陆组委会不同，成绩按本卷答案计算。",
+    detail:"承办方公开的完整中文原卷与答案均已核对。25 道题可在练习页直接查看，成绩按本卷答案计算。",
     pdf:"https://www.99cef.org.tw/wp-content/uploads/2026/12/2026_AMC8-%E8%A9%A6%E9%A1%8C.pdf",
+    questionImages:"questions/tw26",
     pages:[1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,5,6,6,6,6],
     topics:["rf","ap","rp","ge","rs","rp","nd","ga","go","cl","nd","cp","rs","rs","ge","pr","cb","nr","sm","gs","cb","pr","aq","gr","pc"],
     answers:"CCBDABACDCCBDDC EAEEABBCAA".replace(/\s/g,"")
@@ -64,4 +65,8 @@ function variantSource(q) {
   const v=variantForms[q.form];
   const page=v.pages[q.number-1];
   return v.pdf?`${v.pdf}#page=${page}`:v.images[page-1]||v.extra||v.source;
+}
+function variantQuestionImage(q) {
+  const folder=variantForms[q.form]?.questionImages;
+  return folder?`${folder}/${String(q.number).padStart(2,"0")}.png`:null;
 }

@@ -7,6 +7,7 @@ const byKey = new Map(allQuestions.map(q => [q.key, q]));
 const activeTasks = plan.flatMap(day => day.tasks.filter(task => !task.rest));
 const taskKeys = new Set(activeTasks.map(task => task.key));
 const mockYears = [2023,2020,2022,2024,2025,2026];
+const mockSeconds = 40*60;
 const preferredModule = {
   fractions:"数与应用",percent:"数与应用",algebra:"代数",area:"几何",pyth:"几何",circle:"几何",count:"计数与逻辑",
   probability:"概率",divisibility:"数论",stats:"统计与数据",similar:"几何"
@@ -18,7 +19,7 @@ const dayPlus = (date, n) => new Date(Date.parse(date + "T00:00:00Z") + n * 8640
 const breakStart="2027-01-16", breakEnd="2027-01-21";
 const isBreak = date => date>=breakStart&&date<=breakEnd;
 function nextReview(date,n) {const result=dayPlus(date,n);return result>=breakStart&&result<="2027-01-22"?"2027-01-23":result;}
-const fresh = () => ({done:{},flags:{},attempts:{},errors:{},mocks:{},drafts:{}});
+const fresh = () => ({done:{},flags:{},attempts:{},errors:{},mocks:{},drafts:{},restored:{}});
 function load() {
   try { return {...fresh(),...JSON.parse(localStorage.getItem(key))}; }
   catch { return fresh(); }
@@ -88,13 +89,13 @@ function render() {
   });
   $("#nav-due").hidden=!due().length;
   $("#nav-due").textContent=due().length;
-  $("#snapshot").innerHTML=snapshot ? `<div class="legend">分享的进度快照 · 已完成 ${Math.min(snapshot.count,plan.length)}/${plan.length} 天 · 已勾选 ${Math.min(snapshot.tasks,activeTasks.length)}/${activeTasks.length} 项 · 待复测 ${snapshot.errors} 题 ${snapshot.best===null?"":`· 最高模考 ${snapshot.best}/25`} ${btn("dismiss-snapshot","关闭","","text-button")}</div>` : "";
+  $("#snapshot").innerHTML=snapshot ? `<div class="legend">分享的进度快照 · 已完成 ${Math.min(snapshot.count,plan.length)}/${plan.length} 天 · 待复测 ${snapshot.errors} 题 ${snapshot.best===null?"":`· 最高模考 ${snapshot.best}/25`} ${btn("dismiss-snapshot","关闭","","text-button")}</div>` : "";
   screen.innerHTML={plan:renderPlan,bank:renderBank,errors:renderErrors,mocks:renderMocks}[view]();
   drawLessonDiagrams();
 }
 function renderPlan() {
   const day=plan.find(d=>d.id===selected)??plan[0], week=weeks[day.week], days=plan.filter(d=>d.week===day.week);
-  const completed=plan.filter(isDone).length, checked=activeTasks.filter(task=>state.done[task.key]).length;
+  const completed=plan.filter(isDone).length;
   return `<section class="hero" aria-labelledby="hero-title"><div class="hero-copy">
     <div class="eyebrow">2026 年 12 月 27 日至 2027 年 1 月 15 日</div>
     <h1 id="hero-title">AMC8备考计划</h1>
@@ -102,18 +103,17 @@ function renderPlan() {
     <div class="actions">${btn("today","今日计划","","button solid")}${btn("print-plan","打印计划")}</div>
   </div><div class="hero-data"><div class="eyebrow">计划完成度</div>
     <div class="progress-num">${completed}<span> / ${plan.length} 天</span></div>
-    <div class="progress-track" aria-label="已勾选任务 ${checked} 项，共 ${activeTasks.length} 项" role="progressbar" aria-valuemin="0" aria-valuemax="${activeTasks.length}" aria-valuenow="${checked}"><span style="width:${checked/activeTasks.length*100}%"></span></div>
-    <p>已勾选 ${checked} / ${activeTasks.length} 项 · ${due().length} 道错题到期</p></div></section>
+    <div class="progress-track" aria-label="计划已完成 ${completed} 天，共 ${plan.length} 天" role="progressbar" aria-valuemin="0" aria-valuemax="${plan.length}" aria-valuenow="${completed}"><span style="width:${completed/plan.length*100}%"></span></div></div></section>
   ${renderGuide()}
   <section id="planner" class="section"><div class="section-heading"><div><h2>${week.name}</h2><p>${week.goal}</p></div></div>
   <div class="planner"><aside class="card rail" aria-label="选择学习日期">
     <div class="week-label">${week.dates}</div><div class="week-grid">
     ${weeks.map((_,index)=>`<button type="button" data-action="week" data-week="${index}" aria-pressed="${day.week===index}">第 ${index+1} 周</button>`).join("")}</div>
     <div class="day-list">${days.map(d=>{
-      const checked=tasksFor(d).filter(task=>state.done[task.key]).length;
-      return `<button type="button" class="day-nav ${isDone(d)?"done":""} ${state.flags[d.id]?"flagged":""}" data-action="day" data-id="${d.id}" aria-label="${zhDate(d.date)} ${weekday(d.date)} ${d.title}，${checked}/${tasksFor(d).length} 项" ${d.id===selected?'aria-current="date"':""}>
+      const status=isDone(d)?"已完成":state.flags[d.id]?"待复盘":tasksFor(d).some(task=>state.done[task.key])?"进行中":"";
+      return `<button type="button" class="day-nav ${isDone(d)?"done":""} ${state.flags[d.id]?"flagged":""}" data-action="day" data-id="${d.id}" aria-label="${zhDate(d.date)} ${weekday(d.date)} ${d.title}${status?"，"+status:""}" ${d.id===selected?'aria-current="date"':""}>
         <span class="date">${zhDate(d.date)}</span><span class="title">${d.title}</span>
-        <span class="state">${isDone(d)?"完成":state.flags[d.id]?"复盘":checked?`${checked}/${tasksFor(d).length}`:d.mock?"模考":"·"}</span></button>`;
+        <span class="state">${status||(d.mock?"模考":"·")}</span></button>`;
     }).join("")}</div><div class="exam"><strong>正式考试 · 1/22 周五</strong><p>17:00–17:40（阿思丹大陆场）</p></div>
   </aside>${renderDay(day)}</div></section>
   <details class="card section expand"><summary>真题来源与复测规则</summary><div class="lesson-content">
@@ -123,14 +123,8 @@ function renderPlan() {
 }
 function renderGuide() {
   return `<section class="section card guide" aria-labelledby="guide-title">
-    <div class="section-heading"><div><h2 id="guide-title">我每天怎么学？</h2><p>先学会，再做题。错题留到下一次试一遍。</p></div></div>
-    <ol class="guide-steps">
-      <li><strong>打开当天计划</strong><span>点「今日计划」。先看今天学什么、每一项要用几分钟。</span></li>
-      <li><strong>看图学一个方法</strong><span>打开知识卡。跟着例题走一遍，再自己做自测，最后看答案。</span></li>
-      <li><strong>独立做真题</strong><span>读中文或英文，用草稿纸算，再选 A–E。猜的题要打勾。卡了约 90 秒还没有第一步，就先跳过。</span></li>
-      <li><strong>重做错题，勾掉任务</strong><span>先遮住答案。写清「我在哪一步错了」「下次先做什么」。待复测的题去错题本找，完成一项就勾一项。</span></li>
-    </ol>
-    <p class="guide-close"><strong>20 天怎么走</strong>　第一阶段找弱点，第二阶段补知识，第三阶段练整卷和跳题。周末和 1 月 1 日分段学，中间休息。<strong>1 月 16–21 日不安排任务。</strong></p>
+    <h2 id="guide-title">总计划</h2>
+    <p class="guide-close">第一阶段找弱点，第二阶段补知识，第三阶段练整卷和跳题。周末和 1 月 1 日分段学，中间休息。<strong>1 月 16–21 日不安排任务。</strong></p>
     ${isBreak(today())?'<p class="legend">今天在休息日内，没有学习任务。</p>':today()<plan[0].date?'<p class="legend">计划从 12 月 27 日开始。现在可以先熟悉网页和答题按钮。</p>':""}
   </section>`;
 }
@@ -138,16 +132,24 @@ function renderDay(day) {
   const lessonKey=dailyLesson[day.id-1];
   const [name,body,example,check,answer]=lessons[lessonKey];
   const lesson=knowledge[lessonKey];
-  const count=tasksFor(day).filter(t=>state.done[t.key]).length;
+  const done=isDone(day);
+  const restored=Object.keys(state.restored);
+  const practiceTasks=tasksFor(day).map(task=>({key:task.key,ids:qs(task.text)})).filter(task=>task.ids.length);
+  const practiceIds=[...new Set(practiceTasks.flatMap(task=>task.ids))];
   return `<article id="day-detail" class="card day-card">
   <div class="day-top"><div><div class="eyebrow">${zhDate(day.date)} · ${weekday(day.date)} · ${day.type}</div><h2>${day.title}</h2><p>${day.goal}</p></div>
-  <div class="day-time">${minutes(day)===180?"3 小时":"1 小时"}<span>${count} / ${tasksFor(day).length} 项</span></div></div>
+  <div class="day-time">${minutes(day)===180?"3 小时":"1 小时"}</div></div>
   <div class="day-options">
   ${day.mock?btn("mock",`开始 ${day.mock} 真题`,`data-year="${day.mock}"`,"button small solid"):""}
+  ${practiceIds.length?btn("practice-task",`做今日真题（${practiceIds.length} 道）`,`data-ids="${practiceIds.join(",")}" data-task-ids="${practiceTasks.map(task=>task.key).join(",")}"`,"button small"):""}
   ${!day.mock?btn("daily-extra","按今日重点练新题",`data-id="${day.id}"`,"button small"): ""}
   ${btn("daily-queue",`做今日错题${due().length?`（${due().length}）`:""}`,"","button small")}
   ${btn("flag",state.flags[day.id]?"已标记待复盘":"标记待复盘",`data-id="${day.id}" aria-pressed="${Boolean(state.flags[day.id])}"`,`button small ${state.flags[day.id]?"flagged":""}`)}
+  ${btn("done-day",done?"当天已完成":"标记当天完成",`data-id="${day.id}" aria-pressed="${done}"`,`button small ${done?"active-filter":""}`)}
   </div>
+  ${restored.length?`<details class="card expand"><summary>恢复的练习题（${restored.length}）</summary>
+    <div class="lesson-content">${btn("restored-set","开始练习恢复的题","","button small solid")}
+    <ul>${restored.map(id=>`<li>${row(byKey.get(id))}</li>`).join("")}</ul></div></details>`:""}
   <details class="lesson" ${day.type==="补知识"?"open":""}><summary>今日知识卡 · ${name}</summary><div class="lesson-content">
     <p>${body}</p>
     <figure class="math-diagram"><canvas width="880" height="356" role="img" data-diagram="${lesson.diagram}" aria-label="${diagramNotes[lesson.diagram]}"></canvas><figcaption>${diagramNotes[lesson.diagram]}</figcaption></figure>
@@ -157,13 +159,7 @@ function renderDay(day) {
     <p><strong>自己试试</strong>　${check}</p>
     <details><summary>查看自测答案</summary><p>${answer}</p></details>
   </div></details>
-  <ol class="task-list">${day.tasks.map(task=>{
-    const ids=qs(task.text);
-    if(task.rest) return `<li class="task task-rest"><span aria-hidden="true">☕</span><div><strong>${task.label}</strong><p>${task.text}</p></div><span class="minute">${task.minutes} 分钟</span></li>`;
-    return `<li class="task ${state.done[task.key]?"is-done":""}"><input type="checkbox" id="t-${task.key}" data-task="${task.key}" ${state.done[task.key]?"checked":""}><div>
-    <label for="t-${task.key}"><strong>${task.label}</strong></label><p>${task.text}</p>
-    ${ids.length?`<div class="actions">${btn("practice-task",`练这组 ${ids.length} 题`,`data-ids="${ids.join(",")}" data-task-id="${task.key}"`,"button small")}</div>`:""}</div><span class="minute">${task.minutes} 分钟</span></li>`;
-  }).join("")}</ol><div class="section-divider actions">
+  <div class="section-divider actions">
   ${plan[plan.indexOf(day)-1]?btn("day","前一天",`data-id="${plan[plan.indexOf(day)-1].id}"`,"button small ghost"):""}
   ${plan[plan.indexOf(day)+1]?btn("day","后一天",`data-id="${plan[plan.indexOf(day)+1].id}"`,"button small ghost"):""}
   ${day===plan.at(-1)?link(sources.event,"查看考试场次","button small ghost"):""}</div></article>`;
@@ -215,7 +211,8 @@ function renderErrors() {
     <p>${e.reason?esc(e.reason)+" · ":""}${esc(e.note||"可以补写错因和下次的检查动作。")}</p></div>
     <div><strong>${e.stage>=3?"已攻克":`复测 ${e.stage}/3`}</strong><p class="muted">${e.stage>=3?"":`下次 ${zhDate(e.due)}`}${a?` · 上次 ${a.choice || "未答"}`:""}</p></div>
     <div class="actions">${btn("question",e.stage?"再练":"重做",`data-id="${id}"`,"button small solid")}
-    ${btn("variation","同类变式",`data-id="${id}"`,"button small")}${btn("edit-error","记错因",`data-id="${id}"`,"button small")}</div></article>`;
+    ${btn("variation","同类变式",`data-id="${id}"`,"button small")}${btn("edit-error","记错因",`data-id="${id}"`,"button small")}
+    ${btn("restore-error","恢复到每日练习",`data-id="${id}"`,"button small ghost")}</div></article>`;
   }).join("")}`;
 }
 function renderMocks() {
@@ -300,6 +297,7 @@ async function drawPaper(language=getLanguage()) {
 }
 function record(id,choice,guessed=false) {
   const q=byKey.get(id),correct=q.answer===null?null:q.answer===choice;
+  delete state.restored[id];
   (state.attempts[id]??=[]).push({choice,guessed,correct,at:today()});
   let item=state.errors[id];
   if(correct===false||guessed||!choice) {
@@ -317,26 +315,38 @@ function record(id,choice,guessed=false) {
   return {correct,choice,guessed};
 }
 function markQuestion(id) {
+  delete state.restored[id];
   state.errors[id]??={stage:0,misses:0,last:today(),due:nextReview(today(),1),note:"",reason:""};
   storeState();
   render();
 }
-function startQuestions(ids,taskId) {
+function restoreError(id) {
+  if(!state.errors[id]||!byKey.has(id)) return;
+  delete state.errors[id];
+  state.restored[id]=true;
+  storeState();
+  render();
+  notify("已移出错题本。可在每日计划的「恢复的练习题」里继续做。");
+}
+function startQuestions(ids,scheduledTasks=[]) {
   const all=[...new Set(ids)].filter(id=>byKey.has(id));
   if(!all.length) {notify("当前没有可练的题目。");return;}
-  session={mode:"question",ids:all,index:0,taskId,results:[]};
+  session={mode:"question",ids:all,index:0,scheduledTasks,results:[]};
   openQuestion();
 }
 function variantPaperShell(q) {
   const form=variantForms[q.form], page=form.pages[q.number-1];
   const original=variantSource(q);
+  const questionImage=variantQuestionImage(q);
   const bilingualSample=page&&(q.form==="cn25"||q.form==="cn26");
   const originalLabel=form.pdf?"打开中文原卷对应页":bilingualSample?"打开中英双语样页":!page&&q.form==="asdan26"?"打开中英双语扫描件":page?"打开原始样页":"打开题面整理稿";
   const preview=`<img src="${original}" alt="${row(q)} · 公开题卷样页">`;
   return `<div class="paper-pane">
   <div class="tools paper-tools">${link(original,originalLabel+" ↗","button small solid")}
   ${page&&q.form==="asdan26"?link(form.extra,"中英双语扫描件 ↗","button small ghost"):""}</div>
-  ${form.pdf?`<div class="legend">第 ${q.number} 题在承办方公布的 PDF 第 ${page} 页。原卷将在另一个标签页打开，可以回到这里提交答案。</div>`:!page?
+  ${questionImage?`<div class="variant-question" tabindex="0" aria-label="可滚动查看中文原题">
+    <img src="${questionImage}" alt="${row(q)} · 承办方的中文原题，含 A–E 选项">
+  </div>`:form.pdf?`<div class="legend">第 ${q.number} 题在承办方公布的 PDF 第 ${page} 页。</div>`:!page?
   `<div class="legend">请在公开整理稿或扫描件中找到第 ${q.number} 题，再回到这里作答。${q.answer?"":"这道题的选项答案仍待核对。"}</div>`:
   `<div id="variant-stage" class="pdf-stage variant-stage" data-offset="${form.cuts[q.number-1]||0}">${q.form==="cn25"?`<div class="variant-spread" data-column="${q.number<=3?"left":"right"}">${preview}</div>`:preview}
   ${form.continuation?.includes(q.number)&&form.images[page]?`<img src="${form.images[page]}" alt="本题选项续页">`:""}</div>`}
@@ -347,15 +357,14 @@ function questionFeedback(q,result) {
   const explanation=form
     ?`<p>这套卷暂无已核对的逐题解析。</p>`
     :`<div class="actions">${link(solutionUrl(q.year,q.number),"看单题解析 ↗","button small")}${link(solutionYear(q.year),"看整卷解析 ↗","button small ghost")}</div>`;
+  const feedback=result?(result.correct===null?"本次作答已保存":result.correct?"答对":"已加入错题复测"):"";
   return `<div class="feedback">
-    <details><summary>正确答案与判分</summary><div class="feedback-content">
-      <p class="result-line ${result.correct===false?"wrong":""}">
-        <strong>${q.answer?"正确选项 "+q.answer:"答案待核对"}</strong>
-        ${result.correct===null?" · 本次作答已保存":result.correct?" · 答对":" · 已加入错题复测"}
-      </p>
+    <details><summary>答案</summary><div class="feedback-content">
+      <p class="result-line ${result?.correct===false?"wrong":""}">
+        <strong>${q.answer?"正确选项 "+q.answer:"答案待核对"}</strong>${feedback?" · "+feedback:""}</p>
       ${form?.keySource?link(form.keySource,"查看本卷答案来源 ↗","button small ghost"):""}
     </div></details>
-    <details><summary>解题解析</summary><div class="feedback-content">${explanation}</div></details>
+    <details><summary>解析</summary><div class="feedback-content">${explanation}</div></details>
   </div>`;
 }
 function openQuestion() {
@@ -365,12 +374,13 @@ function openQuestion() {
   const result=session.results[session.index];
   const review=state.errors[q.key];
   const isLast=session.index===session.ids.length-1;
-  openModal(`${heading(row(q))}<div class="practice-grid">${q.form?variantPaperShell(q):paperShell()}<div>
+  openModal(`${heading(row(q))}<div class="practice-grid"><div class="practice-material">
+    ${q.form?variantPaperShell(q):paperShell()}${questionFeedback(q,result)}
+    </div><div>
     <div class="tools">${badge(q.module)} ${badge(q.kind)} ${badge(q.difficulty,"level-"+q.difficulty)}</div>
     <p class="muted">本组第 ${session.index+1} / ${session.ids.length} 道</p>
     ${review&&!result?`<p class="muted">复测 ${review.stage}/3</p>`:""}
     ${result?`<p class="submission" role="status">已保存 · ${result.choice?"本次作答 "+result.choice:"本题未作答"}${result.guessed?" · 已标记猜题":""}</p>
-      ${questionFeedback(q,result)}
       <div class="actions">${btn("mark-question","加入错题",`data-id="${q.key}"`,"button small")}</div>
       <div class="actions" style="margin-top:10px">${isLast?btn("finish-set","完成这一组","","button solid"):btn("question-next","下一道","","button solid")}</div>`
       :`<form id="question-form"><fieldset style="padding:0;border:0;margin:8px 0"><legend>选择 A–E 中的一项</legend><div class="option-group">
@@ -394,17 +404,35 @@ function submitQuestion(choice,guessed=false) {
   storeState();render();openQuestion();
 }
 function finishSet() {
-  const done=session.results.filter(r=>r.correct&&!r.guessed).length;
-  if(session.taskId&&taskKeys.has(session.taskId)) state.done[session.taskId]=true;
+  if(session?.mode!=="question") return;
+  const {results,scheduledTasks}=session;
+  const done=results.filter(r=>r.correct&&!r.guessed).length;
+  const ungraded=results.filter(r=>r.correct===null).length;
+  for(const task of scheduledTasks) if(taskKeys.has(task)) state.done[task]=true;
   storeState();render();
-  const total=session.results.length;
-  const taskId=session.taskId;
   session={mode:"complete"};
-  const ungraded=session.results.filter(r=>r.correct===null).length;
-  openModal(`${heading("本组已完成")}<p class="result-line">独立做对 <strong>${done} / ${total-ungraded}</strong> 道可判分题。${ungraded?`另有 ${ungraded} 道已保存，答案待核对。`:""}${taskId?"已勾选对应日程任务。":""}</p>
+  openModal(`${heading("本组已完成")}<p class="result-line">独立做对 <strong>${done} / ${results.length-ungraded}</strong> 道可判分题。${ungraded?`另有 ${ungraded} 道已保存，答案待核对。`:""}</p>
     <div class="actions">${btn("close","返回")}${btn("open-errors","看错题","","button solid")}</div>`);
 }
 function mockDraft(year) { return state.drafts[year]??={start:0,choices:{},guesses:{}}; }
+function updateMockClock() {
+  const clock=$("#mock-time");
+  if(session?.mode!=="mock"||!clock) return;
+  const start=state.drafts[session.year]?.start||0;
+  const elapsed=start?Math.max(0,Math.floor((Date.now()-start)/1000)):0;
+  const time=Math.max(0,mockSeconds-elapsed);
+  clock.textContent=`${String(Math.floor(time/60)).padStart(2,"0")}:${String(time%60).padStart(2,"0")}`;
+  $("#mock-start").hidden=Boolean(start);
+  const message=$("#exam-message");
+  const status=time===0?"40 分钟已到，请交卷。":"";
+  if(message.textContent!==status) message.textContent=status;
+}
+function setMockClock(start) {
+  if(session?.mode!=="mock") return;
+  mockDraft(session.year).start=start;
+  storeState();
+  updateMockClock();
+}
 function startMock(year) {
   if(!mockYears.includes(year)) return;
   session={mode:"mock",year,number:1};
@@ -414,21 +442,15 @@ function openMock() {
   clearInterval(timer);
   const year=session.year,draft=mockDraft(year);
   openModal(`${heading(year+" 年标准卷模考")}<div class="practice-grid">${paperShell()}
-    <div><div class="tools"><span id="mock-time" class="timer">40:00</span>
-    ${draft.start?"":btn("timer-start","开始计时","","button small")}</div>
+    <div><div class="tools"><span id="mock-time" class="timer" role="timer" aria-label="模考剩余时间">40:00</span>
+    ${btn("timer-start","开始计时",'id="mock-start"',"button small")}
+    ${btn("timer-reset","复原计时",'id="mock-reset" title="恢复 40 分钟，等待开始计时"',"button small ghost")}</div>
     <p class="muted">A–E 区录入答案，勾选「猜」表示不确定。作答会保存，可关闭后继续。</p>
     <form id="mock-form"><div class="answer-sheet">
     ${Array.from({length:25},(_,i)=>i+1).map(n=>`<label class="answer-row"><span>${n}</span><select class="answer-select" aria-label="${row(byKey.get(`${year}-${n}`))}作答" data-mock-choice="${n}">${options([..."ABCDE"],draft.choices[n],"空")}</select>
       <input type="checkbox" aria-label="${row(byKey.get(`${year}-${n}`))}猜答" title="猜答" data-mock-guess="${n}" ${draft.guesses[n]?"checked":""}></label>`).join("")}
     </div><div class="actions" style="margin-top:9px"><button class="button solid" type="submit">交卷判分</button></div><p id="exam-message" class="muted" role="status"></p></form></div></div>`,true);
-  const update=()=>{
-    if(!draft.start) return;
-    const time=Math.max(0,2400-Math.floor((Date.now()-draft.start)/1000));
-    const clock=$("#mock-time");
-    if(clock) clock.textContent=`${String(Math.floor(time/60)).padStart(2,"0")}:${String(time%60).padStart(2,"0")}`;
-    if(!time&&$("#exam-message")) $("#exam-message").textContent="40 分钟已到，请交卷。";
-  };
-  update();timer=setInterval(update,500);drawPaper();
+  updateMockClock();timer=setInterval(updateMockClock,500);drawPaper();
 }
 function submitMock() {
   const year=session.year,draft=mockDraft(year);
@@ -451,7 +473,7 @@ function showMockResult(year) {
   openModal(`${heading(year+" 年模考结果")}<div class="result-line">卷面 <strong>${m.score}/25</strong> · 独立做对 <strong>${m.score-m.guessed}</strong> · 猜对 ${m.guessed} 道</div>
   <p>第 1–15 题 ${m.segments[0]}/15 · 第 16–20 题 ${m.segments[1]}/5 · 第 21–25 题 ${m.segments[2]}/5</p>
   <div class="feedback">
-    <details><summary>正确答案与逐题判分</summary><div class="feedback-content">
+    <details open><summary>正确答案与逐题判分</summary><div class="feedback-content">
       <table class="paper-table"><thead><tr><th>真题</th><th>我的作答</th><th>正确选项</th><th>结果</th></tr></thead><tbody>
       ${m.items.map(a=>`<tr><td>${row(byKey.get(a.id))}</td><td>${a.choice||"空"}</td><td>${byKey.get(a.id).answer}</td><td>${a.correct?a.guessed?"猜对":"正确":btn("question","重做",`data-id="${a.id}"`,"button small")}</td></tr>`).join("")}</tbody></table>
     </div></details>
@@ -554,7 +576,9 @@ async function printOriginals(button) {
     button.textContent=`准备 ${index+1}/${selected.length}`;
     const q=byKey.get(id);
     let images=[],bilingual=null;
-    if(q.form&&variantForms[q.form].images?.[variantForms[q.form].pages[q.number-1]-1]) images=[variantSource(q)];
+    const variantImage=variantQuestionImage(q);
+    if(variantImage) images=[variantImage];
+    else if(q.form&&variantForms[q.form].images?.[variantForms[q.form].pages[q.number-1]-1]) images=[variantSource(q)];
     else if(q.form) missing++;
     else {
       try {bilingual=await readQuestion(q.year,q.number,getLanguage());} catch {}
@@ -611,12 +635,13 @@ async function importState(file) {
   try {
     if(file.size>3000000) throw Error();
     const parsed=JSON.parse(await file.text());
-    const data=parsed.data;
-    if(parsed.format!==key||!data||!Object.keys(fresh()).every(k=>data[k]&&typeof data[k]==="object"&&!Array.isArray(data[k]))) throw Error();
+    const data={restored:{},...parsed.data};
+    if(parsed.format!==key||!parsed.data||!Object.keys(fresh()).every(k=>data[k]&&typeof data[k]==="object"&&!Array.isArray(data[k]))) throw Error();
     const validChoice=v=>["","A","B","C","D","E"].includes(v);
     const validDate=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v);
     const validAttempt=a=>a&&validChoice(a.choice)&&(typeof a.correct==="boolean"||a.correct===null)&&typeof a.guessed==="boolean";
     for(const [k,e] of Object.entries(data.errors)) if(!byKey.has(k)||!e||!Number.isInteger(e.stage)||e.stage<0||e.stage>3||!Number.isInteger(e.misses)||e.misses<0||e.stage<3&&!validDate(e.due)||typeof e.reason!=="string"||typeof e.note!=="string") throw Error();
+    for(const [id,queued] of Object.entries(data.restored)) if(!byKey.has(id)||queued!==true||Object.hasOwn(data.errors,id)) throw Error();
     for(const [k,attempts] of Object.entries(data.attempts)) if(!byKey.has(k)||!Array.isArray(attempts)||!attempts.every(validAttempt)) throw Error();
     for(const [year,m] of Object.entries(data.mocks)) if(!mockYears.includes(Number(year))||!m||!Number.isInteger(m.score)||!Number.isInteger(m.guessed)||!Array.isArray(m.segments)||m.segments.length!==3||!m.segments.every(Number.isInteger)||!Array.isArray(m.items)||m.items.length!==25||!m.items.every(a=>validAttempt(a)&&byKey.has(a.id))) throw Error();
     for(const [year,d] of Object.entries(data.drafts)) if(!mockYears.includes(Number(year))||!d||!Number.isFinite(d.start)||!d.choices||!Object.values(d.choices).every(validChoice)||!d.guesses||!Object.values(d.guesses).every(v=>typeof v==="boolean")) throw Error();
@@ -633,14 +658,26 @@ document.addEventListener("click",event=>{
   const el=event.target.closest("button[data-action],button[data-view]");
   if(!el) return;
   if(el.dataset.view) {nav(el.dataset.view);return;}
-  const {action,id,year,taskId,week,filter,ids}=el.dataset;
+  const {action,id,year,taskIds,week,filter,ids}=el.dataset;
   const group=()=>String(ids||"").split(",").filter(Boolean);
   switch(action) {
     case "today":if(isBreak(today())) notify("1 月 16–21 日没有学习任务。");else goDay(nextDay().id,true);break;
     case "week":goDay(plan.find(d=>d.week===Number(week)).id);$("[data-week='"+week+"']")?.focus({preventScroll:true});break;
     case "day":goDay(Number(id));$("[data-action='day'][data-id='"+id+"']")?.focus({preventScroll:true});break;
     case "flag":state.flags[id]=!state.flags[id];storeState();render();break;
-    case "practice-task":startQuestions(group(),taskId);break;
+    case "done-day": {
+      const day=plan.find(d=>d.id===Number(id));
+      if(!day) break;
+      const done=!isDone(day);
+      const lesson=$(".lesson")?.open;
+      for(const task of tasksFor(day)) state.done[task.key]=done;
+      storeState();render();
+      if($(".lesson")) $(".lesson").open=lesson;
+      $("[data-action='done-day']")?.focus({preventScroll:true});
+      break;
+    }
+    case "practice-task":startQuestions(group(),taskIds.split(","));break;
+    case "restored-set":startQuestions(Object.keys(state.restored));break;
     case "question":startQuestions([id]);break;
     case "bank-set":case "error-set":startQuestions(group());break;
     case "daily-queue":if(due().length) startQuestions(due().slice(0,5).map(([k])=>k));else{errorFilter="pending";nav("errors");}break;
@@ -652,12 +689,14 @@ document.addEventListener("click",event=>{
     case "variation":variation(id);break;
     case "error-filter":errorFilter=filter;render();break;
     case "edit-error":editError(id);break;
+    case "restore-error":restoreError(id);break;
     case "add-error":addError();break;
     case "open-errors":closeModal();errorFilter="pending";nav("errors");break;
     case "close":closeModal();break;
     case "mock":startMock(Number(year));break;
     case "mock-result":showMockResult(Number(year));break;
-    case "timer-start":mockDraft(session.year).start=Date.now();storeState();openMock();break;
+    case "timer-start":setMockClock(Date.now());$("#mock-reset")?.focus();break;
+    case "timer-reset":setMockClock(0);break;
     case "paper-language": {
       if(el.getAttribute("aria-pressed")==="true") break;
       const language=el.dataset.language;
@@ -686,13 +725,6 @@ document.addEventListener("click",event=>{
 });
 document.addEventListener("change",event=>{
   const el=event.target;
-  if(el.dataset.task) {
-    const taskId=el.dataset.task;
-    const lesson=$(".lesson")?.open;
-    state.done[taskId]=el.checked;storeState();render();
-    if($(".lesson")) $(".lesson").open=lesson;
-    $("[data-task='"+taskId+"']")?.focus({preventScroll:true});
-  }
   if(el.dataset.filter) {
     filters[el.dataset.filter]=el.value;
     if(el.dataset.filter==="module") filters.kind="";
