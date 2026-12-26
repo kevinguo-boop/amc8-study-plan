@@ -43,8 +43,9 @@ const minutes = day => day.tasks.reduce((sum,task)=>sum+task.minutes,0);
 const link = (url,title,cls="") => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>`;
 const btn = (action,title,data="",cls="button") => `<button class="${cls}" type="button" data-action="${action}" ${data}>${title}</button>`;
 const badge = (s,cls="") => `<span class="badge ${cls}">${esc(s)}</span>`;
-const row = q => `${q.year} 年${q.form?" "+variantForms[q.form].label:""} · 第 ${q.number} 题`;
+const row = q => `${q.year} 年 ${q.form?variantForms[q.form].label:"标准卷"} · 第 ${q.number} 题`;
 const paperUrl = year => `https://live.poshenloh.com/images/past-contests/pdf/amc8-${year}-exam.pdf`;
+const paperQuestionUrl = q => paperUrl(q.year)+"#page="+getPage(q);
 const solutionUrl = (year,number) => `https://www.thethinkacademy.com/blog/amc-8-past-papers-${year}-problem-${number}/`;
 const solutionYear = year => `https://live.poshenloh.com/past-contests/amc8/${year}/solutions`;
 function storeState() {
@@ -257,70 +258,45 @@ async function getPDF(year) {
   }
   return pdfCache.get(year);
 }
-function paperShell(year,page) {
+function paperShell() {
   const language=getLanguage();
+  const mockNavigation=session.mode==="mock"?`<div class="tools paper-tools">
+    ${btn("read-prev","上一题",'id="read-prev"',"button small")}${btn("read-next","下一题",'id="read-next"',"button small")}
+    <label class="field jump-question"><select aria-label="跳到题号" id="read-number">${Array.from({length:25},(_,i)=>`<option value="${i+1}">第 ${i+1} 题</option>`).join("")}</select></label>
+  </div><h3 id="paper-question-label" class="paper-question-label" aria-live="polite"></h3>`:"";
   return `<div class="paper-pane"><div class="tools paper-tools">
-    ${[["both","中英对照"],["zh","中文"],["en","英文原卷"]].map(([mode,label])=>btn("paper-language",label,`data-language="${mode}" aria-pressed="${mode===language}"`,`button small ${mode===language?"active-filter":""}`)).join("")}
-  </div><div class="tools paper-tools" id="paper-navigation">
-    ${language==="en"?`${btn("paper-prev","上一页","","button small")}${btn("paper-next","下一页","","button small")}
-      ${btn("paper-zoom","放大","","button small")}<span id="page-label" class="muted">第 ${page} 页</span>
-      ${link(paperUrl(year)+"#page="+page,"打开原卷","button small ghost")}`:
-    `${session.mode==="mock"?`${btn("read-prev","上一题","","button small")}${btn("read-next","下一题","","button small")}
-      <label class="field jump-question"><select aria-label="跳到题号" id="read-number">${Array.from({length:25},(_,i)=>`<option value="${i+1}" ${session.number===i+1?"selected":""}>第 ${i+1} 题</option>`).join("")}</select></label>`:""}
-      ${link(sourceExam(year)+"#problem-"+(session.number||1),"查看题源","button small ghost")}`}
-  </div><div id="paper-stage" class="pdf-stage" aria-label="历年真题原卷"><p class="muted">正在载入真题原卷…</p></div></div>`;
+    ${[["both","中英对照"],["zh","中文"],["en","英文原题"]].map(([mode,label])=>btn("paper-language",label,`data-language="${mode}" aria-pressed="${mode===language}"`,`button small ${mode===language?"active-filter":""}`)).join("")}
+    <a id="paper-pdf" class="button small ghost" target="_blank" rel="noopener noreferrer">英文整卷 PDF ↗</a>
+  </div>${mockNavigation}<div id="paper-stage" class="pdf-stage reading-stage" aria-label="真题题面"></div></div>`;
 }
-async function drawPaper() {
-  const current=session;
-  if(!current||!$("#paper-stage")) return;
-  const request=++paperRender;
+async function drawPaper(language=getLanguage()) {
   const stage=$("#paper-stage");
-  stage.setAttribute("aria-busy","true");
-  const language=getLanguage();
-  if(language!=="en") {
-    const number=current.number||1;
-    const select=$("#read-number");
-    if(select) select.value=number;
-    try {
-      const material=await bilingualQuestion(current.year,number,language);
-      if(request===paperRender&&stage.isConnected) {
-        stage.replaceChildren(material);stage.classList.add("reading-stage");stage.scrollTop=0;
-      }
-    } catch {
-      if(request===paperRender&&stage.isConnected) stage.innerHTML=`<p class="reading-status">双语题源暂时无法打开。你可以重试、打开来源或切换为英文原卷。</p>
-      <div class="tools">${btn("read-retry","重试","","button small")}${link(sourceExam(current.year)+"#problem-"+number,"打开双语题源","button small")}</div>`;
-    } finally {if(request===paperRender&&stage.isConnected)stage.removeAttribute("aria-busy");}
-    return;
+  if(!session||!stage) return;
+  const q=byKey.get(`${session.year}-${session.number}`);
+  if(!q) return;
+  const request=++paperRender;
+  const isCurrent=()=>request===paperRender&&stage.isConnected;
+  $("#paper-pdf").href=paperQuestionUrl(q);
+  const select=$("#read-number");
+  if(select) {
+    select.value=q.number;
+    $("#paper-question-label").textContent=row(q);
+    $("#read-prev").disabled=q.number===1;
+    $("#read-next").disabled=q.number===25;
   }
+  stage.setAttribute("aria-busy","true");
+  stage.innerHTML='<p class="reading-status" role="status">正在载入题面…</p>';
+  stage.scrollTop=0;
   try {
-    const doc=await getPDF(current.year);
-    if(request!==paperRender||!stage.isConnected) return;
-    current.page=Math.max(1,Math.min(current.page,doc.numPages));
-    current.pages=doc.numPages;
-    $("#page-label").textContent=`第 ${current.page}/${doc.numPages} 页`;
-    const page=await doc.getPage(current.page);
-    if(request!==paperRender||!stage.isConnected) return;
-    const reference=page.getViewport({scale:1});
-    const scale=Math.min(1.45,Math.max(280,stage.clientWidth-20) / reference.width)*(current.zoom?1.55:1);
-    const density=Math.min(window.devicePixelRatio||1,2);
-    const viewport=page.getViewport({scale:scale*density});
-    const canvas=document.createElement("canvas");
-    canvas.width=Math.ceil(viewport.width);
-    canvas.height=Math.ceil(viewport.height);
-    canvas.style.width=`${viewport.width/density}px`;
-    canvas.style.height=`${viewport.height/density}px`;
-    canvas.setAttribute("role","img");
-    canvas.setAttribute("aria-label",`${current.year} 年原卷第 ${current.page} 页`);
-    await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
-    if(request!==paperRender||!stage.isConnected) return;
-    stage.replaceChildren(canvas);
-    const q = current.mode==="question" ? byKey.get(current.ids[current.index]) : null;
-    stage.scrollTop=q&&getPage(q)===current.page&&typeof paperPositions!=="undefined" ? (paperPositions[q.year]?.[q.number-1]||0)*scale : 0;
-    stage.scrollLeft=0;
+    const material=await readQuestion(q.year,q.number,language);
+    if(isCurrent()) stage.replaceChildren(material);
   } catch {
-    if(request!==paperRender||!stage.isConnected) return;
-    stage.innerHTML=`<p>未能在当前浏览器内渲染原卷。可直接在此窗口查看 PDF，或用上方的「打开原卷」。</p><iframe title="真题 PDF" src="${paperUrl(current.year)}#page=${current.page}" style="width:100%;height:85%;border:0"></iframe>`;
-  } finally { if(request===paperRender&&stage.isConnected) stage.removeAttribute("aria-busy"); }
+    if(!isCurrent()) return;
+    const label={both:"双语",zh:"中文",en:"英文"}[language];
+    stage.innerHTML=`<p class="reading-status" role="status">${label}题面暂时无法载入。可重试，或打开英文 PDF 后回到这里作答。</p>
+      <div class="tools reading-status">${btn("read-retry","重试","","button small")}
+      ${link(sourceExam(q.year,language==="en"?"en":"zh"),"打开题源网页 ↗","button small")}</div>`;
+  } finally {if(isCurrent()) stage.removeAttribute("aria-busy");}
 }
 function record(id,choice,guessed=false) {
   const q=byKey.get(id),correct=q.answer===null?null:q.answer===choice;
@@ -348,41 +324,59 @@ function markQuestion(id) {
 function startQuestions(ids,taskId) {
   const all=[...new Set(ids)].filter(id=>byKey.has(id));
   if(!all.length) {notify("当前没有可练的题目。");return;}
-  session={mode:"question",ids:all,index:0,taskId,results:[],zoom:false};
+  session={mode:"question",ids:all,index:0,taskId,results:[]};
   openQuestion();
 }
 function variantPaperShell(q) {
   const form=variantForms[q.form], page=form.pages[q.number-1];
   const original=variantSource(q);
+  const bilingualSample=page&&(q.form==="cn25"||q.form==="cn26");
+  const originalLabel=form.pdf?"打开中文原卷对应页":bilingualSample?"打开中英双语样页":!page&&q.form==="asdan26"?"打开中英双语扫描件":page?"打开原始样页":"打开题面整理稿";
+  const preview=`<img src="${original}" alt="${row(q)} · 公开题卷样页">`;
   return `<div class="paper-pane">
-  <div class="tools paper-tools">${link(original,form.pdf?"打开中文原卷对应页":"打开原始样页","button small solid")}
-  ${form.extra?link(form.extra,"查看其他题源","button small ghost"):""}</div>
+  <div class="tools paper-tools">${link(original,originalLabel+" ↗","button small solid")}
+  ${page&&q.form==="asdan26"?link(form.extra,"中英双语扫描件 ↗","button small ghost"):""}</div>
   ${form.pdf?`<div class="legend">第 ${q.number} 题在承办方公布的 PDF 第 ${page} 页。原卷将在另一个标签页打开，可以回到这里提交答案。</div>`:!page?
   `<div class="legend">请在公开整理稿或扫描件中找到第 ${q.number} 题，再回到这里作答。${q.answer?"":"这道题的选项答案仍待核对。"}</div>`:
-  `<div id="variant-stage" class="pdf-stage variant-stage" data-offset="${form.cuts[q.number-1]||0}"><img src="${original}" alt="${row(q)} · 公开题卷样页">
+  `<div id="variant-stage" class="pdf-stage variant-stage" data-offset="${form.cuts[q.number-1]||0}">${q.form==="cn25"?`<div class="variant-spread" data-column="${q.number<=3?"left":"right"}">${preview}</div>`:preview}
   ${form.continuation?.includes(q.number)&&form.images[page]?`<img src="${form.images[page]}" alt="本题选项续页">`:""}</div>`}
-  <p class="muted">${link(form.source,"出处")} · ${q.form==="asdan26"||q.form==="tw26"?"当前可确认的阅读版本为中文。":"样页为中英双语。"} </p></div>`;
+  </div>`;
+}
+function questionFeedback(q,result) {
+  const form=q.form?variantForms[q.form]:null;
+  const explanation=form
+    ?`<p>这套卷暂无已核对的逐题解析。</p>`
+    :`<div class="actions">${link(solutionUrl(q.year,q.number),"看单题解析 ↗","button small")}${link(solutionYear(q.year),"看整卷解析 ↗","button small ghost")}</div>`;
+  return `<div class="feedback">
+    <details><summary>正确答案与判分</summary><div class="feedback-content">
+      <p class="result-line ${result.correct===false?"wrong":""}">
+        <strong>${q.answer?"正确选项 "+q.answer:"答案待核对"}</strong>
+        ${result.correct===null?" · 本次作答已保存":result.correct?" · 答对":" · 已加入错题复测"}
+      </p>
+      ${form?.keySource?link(form.keySource,"查看本卷答案来源 ↗","button small ghost"):""}
+    </div></details>
+    <details><summary>解题解析</summary><div class="feedback-content">${explanation}</div></details>
+  </div>`;
 }
 function openQuestion() {
   const q=byKey.get(session.ids[session.index]);
   session.year=q.year;
   session.number=q.number;
-  session.page=getPage(q);
   const result=session.results[session.index];
   const review=state.errors[q.key];
   const isLast=session.index===session.ids.length-1;
-  openModal(`${heading(row(q))}<div class="practice-grid">${q.form?variantPaperShell(q):paperShell(q.year,session.page)}<div>
+  openModal(`${heading(row(q))}<div class="practice-grid">${q.form?variantPaperShell(q):paperShell()}<div>
     <div class="tools">${badge(q.module)} ${badge(q.kind)} ${badge(q.difficulty,"level-"+q.difficulty)}</div>
-    <p class="muted">第 ${session.index+1}/${session.ids.length} 道 · 在原卷找第 ${q.number} 题。</p>
-    ${review?`<p class="muted">已错 ${review.misses} 次 · 复测 ${review.stage}/3</p>`:""}
-    ${result?`<div class="result-line ${result.correct===false?"wrong":""}"><strong>${result.correct===null?"作答已保存，答案待核对":result.correct?"答对":"已加入错题复测"}</strong><br>本次 ${result.choice||"未答"}${q.answer?" · 正确选项 "+q.answer:""}${result.guessed?" · 已标记猜题":""}</div>
-      <div class="actions">${q.form?link(variantForms[q.form].keySource||variantForms[q.form].source,"核对本卷来源","button small"):link(solutionUrl(q.year,q.number),"看单题解析","button small")+link(solutionYear(q.year),"整卷解析","button small ghost")}
-      ${btn("mark-question","加入错题",`data-id="${q.key}"`,"button small")}</div>
+    <p class="muted">本组第 ${session.index+1} / ${session.ids.length} 道</p>
+    ${review&&!result?`<p class="muted">复测 ${review.stage}/3</p>`:""}
+    ${result?`<p class="submission" role="status">已保存 · ${result.choice?"本次作答 "+result.choice:"本题未作答"}${result.guessed?" · 已标记猜题":""}</p>
+      ${questionFeedback(q,result)}
+      <div class="actions">${btn("mark-question","加入错题",`data-id="${q.key}"`,"button small")}</div>
       <div class="actions" style="margin-top:10px">${isLast?btn("finish-set","完成这一组","","button solid"):btn("question-next","下一道","","button solid")}</div>`
-      :`<form id="question-form"><fieldset style="padding:0;border:0;margin:8px 0"><legend>输入答案</legend><div class="option-group">
+      :`<form id="question-form"><fieldset style="padding:0;border:0;margin:8px 0"><legend>选择 A–E 中的一项</legend><div class="option-group">
         ${[..."ABCDE"].map(letter=>`<label><input type="radio" name="choice" value="${letter}" required>${letter}</label>`).join("")}</div></fieldset>
         <label class="check-line"><input type="checkbox" name="guessed">这一题是猜的</label>
-        <div class="actions"><button class="button solid" type="submit">${q.answer?"提交判分":"保存作答"}</button>${btn("question-skip","先记为未答")}
+        <div class="actions"><button class="button solid" type="submit">提交作答</button>${btn("question-skip","先记为未答")}
         ${btn("mark-question","标记复盘",`data-id="${q.key}"`,"button small")}</div></form>`}
     </div></div>`,true);
   if(!q.form) drawPaper();
@@ -413,19 +407,19 @@ function finishSet() {
 function mockDraft(year) { return state.drafts[year]??={start:0,choices:{},guesses:{}}; }
 function startMock(year) {
   if(!mockYears.includes(year)) return;
-  session={mode:"mock",year,page:1,number:1,zoom:false};
+  session={mode:"mock",year,number:1};
   openMock();
 }
 function openMock() {
   clearInterval(timer);
   const year=session.year,draft=mockDraft(year);
-  openModal(`${heading(year+" 年整卷模考")}<div class="practice-grid">${paperShell(year,session.page)}
+  openModal(`${heading(year+" 年标准卷模考")}<div class="practice-grid">${paperShell()}
     <div><div class="tools"><span id="mock-time" class="timer">40:00</span>
     ${draft.start?"":btn("timer-start","开始计时","","button small")}</div>
     <p class="muted">A–E 区录入答案，勾选「猜」表示不确定。作答会保存，可关闭后继续。</p>
     <form id="mock-form"><div class="answer-sheet">
-    ${Array.from({length:25},(_,i)=>i+1).map(n=>`<label class="answer-row"><span>${n}</span><select class="answer-select" aria-label="第 ${n} 题答案" data-mock-choice="${n}">${options([..."ABCDE"],draft.choices[n],"空")}</select>
-      <input type="checkbox" aria-label="第 ${n} 题猜答" title="猜答" data-mock-guess="${n}" ${draft.guesses[n]?"checked":""}></label>`).join("")}
+    ${Array.from({length:25},(_,i)=>i+1).map(n=>`<label class="answer-row"><span>${n}</span><select class="answer-select" aria-label="${row(byKey.get(`${year}-${n}`))}作答" data-mock-choice="${n}">${options([..."ABCDE"],draft.choices[n],"空")}</select>
+      <input type="checkbox" aria-label="${row(byKey.get(`${year}-${n}`))}猜答" title="猜答" data-mock-guess="${n}" ${draft.guesses[n]?"checked":""}></label>`).join("")}
     </div><div class="actions" style="margin-top:9px"><button class="button solid" type="submit">交卷判分</button></div><p id="exam-message" class="muted" role="status"></p></form></div></div>`,true);
   const update=()=>{
     if(!draft.start) return;
@@ -456,9 +450,13 @@ function showMockResult(year) {
   session={mode:"result"};
   openModal(`${heading(year+" 年模考结果")}<div class="result-line">卷面 <strong>${m.score}/25</strong> · 独立做对 <strong>${m.score-m.guessed}</strong> · 猜对 ${m.guessed} 道</div>
   <p>第 1–15 题 ${m.segments[0]}/15 · 第 16–20 题 ${m.segments[1]}/5 · 第 21–25 题 ${m.segments[2]}/5</p>
-  <table class="paper-table"><thead><tr><th>题号</th><th>作答</th><th>正确选项</th><th>结果</th></tr></thead><tbody>
-  ${m.items.map((a,i)=>`<tr><td>${i+1}</td><td>${a.choice||"空"}</td><td>${byKey.get(a.id).answer}</td><td>${a.correct?a.guessed?"猜对":"正确":btn("question","重做",`data-id="${a.id}"`,"button small")}</td></tr>`).join("")}</tbody></table>
-  <div class="actions" style="margin-top:10px">${link(solutionYear(year),"看整卷解析","button small")}${btn("open-errors","去错题本","","button small solid")}</div>`);
+  <div class="feedback">
+    <details><summary>正确答案与逐题判分</summary><div class="feedback-content">
+      <table class="paper-table"><thead><tr><th>真题</th><th>我的作答</th><th>正确选项</th><th>结果</th></tr></thead><tbody>
+      ${m.items.map(a=>`<tr><td>${row(byKey.get(a.id))}</td><td>${a.choice||"空"}</td><td>${byKey.get(a.id).answer}</td><td>${a.correct?a.guessed?"猜对":"正确":btn("question","重做",`data-id="${a.id}"`,"button small")}</td></tr>`).join("")}</tbody></table>
+    </div></details>
+    <details><summary>整卷解析</summary><div class="feedback-content">${link(solutionYear(year),"查看解析 ↗","button small")}</div></details>
+  </div><div class="actions">${btn("open-errors","去错题本","","button small solid")}</div>`);
 }
 function editError(id) {
   const q=byKey.get(id), e=state.errors[id];
@@ -559,16 +557,16 @@ async function printOriginals(button) {
     if(q.form&&variantForms[q.form].images?.[variantForms[q.form].pages[q.number-1]-1]) images=[variantSource(q)];
     else if(q.form) missing++;
     else {
-      if(getLanguage()!=="en") try {bilingual=await bilingualQuestion(q.year,q.number,getLanguage());} catch {}
+      try {bilingual=await readQuestion(q.year,q.number,getLanguage());} catch {}
       if(!bilingual) try {images=await questionImages(q);} catch {missing++;}
     }
     sheets.push(`<section><h1>AMC 8 · 错题重做</h1><h2>${row(q)} · ${q.module}</h2>
       <p class="print-note">${q.kind} · ${q.difficulty} · 已错 ${e.misses} 次 · 第 ${index+1}/${selected.length} 道</p>
       <div class="print-original ${images.length>1?"multi":""}">${bilingual?.outerHTML||images.map((src,i)=>`<img src="${src}" alt="${row(q)} 原题第 ${i+1} 段">`).join("")}
-      ${images.length||bilingual?"":`<p>${link(q.form?variantSource(q):paperUrl(q.year)+"#page="+getPage(q),"打开原卷对应页")}</p>`}</div>
+      ${images.length||bilingual?"":`<p>${link(q.form?variantSource(q):paperQuestionUrl(q),"打开原卷对应页")}</p>`}</div>
       <div class="working-space"><p>本次答案 ______　日期 ______　复测 □ 一刷　□ 二刷　□ 三刷</p><p>我的解法</p></div>
       <p>错因提示　${esc([e.reason,e.note].filter(Boolean).join(" · ")||"________________________________")}</p>
-      <p class="print-note">${link(q.form?variantSource(q):paperUrl(q.year)+"#page="+getPage(q),q.form?"本卷题源":"题源：MAA 历年试题，LIVE 排版")}</p></section>`);
+      <p class="print-note">${link(q.form?variantSource(q):paperQuestionUrl(q),q.form?"本卷题源":"题源：MAA 历年试题，LIVE 排版")}</p></section>`);
   }
   $("#print-root").innerHTML=sheets.join("");
   await Promise.all([...$("#print-root").querySelectorAll("img")].map(img=>img.decode().catch(()=>{})));
@@ -660,14 +658,16 @@ document.addEventListener("click",event=>{
     case "mock":startMock(Number(year));break;
     case "mock-result":showMockResult(Number(year));break;
     case "timer-start":mockDraft(session.year).start=Date.now();storeState();openMock();break;
-    case "paper-prev":if(session.page>1){session.page--;drawPaper();}break;
-    case "paper-next":if(session.page<(session.pages||100)){session.page++;drawPaper();}break;
-    case "paper-zoom":session.zoom=!session.zoom;el.textContent=session.zoom?"适应宽度":"放大";drawPaper();break;
-    case "paper-language":
-      setLanguage(el.dataset.language);
-      if(session.mode==="mock") session.page=getPage(byKey.get(`${session.year}-${session.number||1}`));
-      if(session.mode==="mock") openMock();else openQuestion();
-      break;
+    case "paper-language": {
+      if(el.getAttribute("aria-pressed")==="true") break;
+      const language=el.dataset.language;
+      setLanguage(language);
+      for(const button of modal.querySelectorAll("[data-language]")) {
+        button.setAttribute("aria-pressed",String(button===el));
+        button.classList.toggle("active-filter",button===el);
+      }
+      drawPaper(language);break;
+    }
     case "read-prev":case "read-next":
       session.number=Math.min(25,Math.max(1,session.number+(action==="read-next"?1:-1)));
       drawPaper();break;

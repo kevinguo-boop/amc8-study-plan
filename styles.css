@@ -20,7 +20,28 @@ dialog{background:white;color:var(--ink);border:1px solid #c8d7c8;border-radius:
 @media print{html{background:#fff}body{line-height:1.24}#print-root h1{margin-bottom:2.5mm}#print-root h3{margin:1mm 0 .7mm}#print-root .print-day{margin-bottom:1.1mm;padding:1mm 0}#print-root .print-task{margin-bottom:.32mm}}
 @media print{#print-root .print-original img{display:block;width:100%;height:auto;max-height:143mm;object-fit:contain;object-position:left top;margin-bottom:2mm}#print-root .print-original.multi img{max-height:77mm}#print-root .working-space{min-height:54mm;margin:4mm 0 3mm;padding-top:3mm;border-top:1px solid #bec9c0;border-bottom:1px solid #bec9c0;background:repeating-linear-gradient(white 0 8.8mm,#eef2ee 8.8mm 9mm)}}
 .guide{padding:17px 21px}.guide-steps{margin:10px 0 14px;padding:0;list-style:none;counter-reset:steps;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.guide-steps li{position:relative;background:#edf4e9;border-radius:11px;padding:11px 11px 11px 40px;counter-increment:steps}.guide-steps li::before{content:counter(steps);position:absolute;top:12px;left:11px;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;background:var(--deep);color:white;font-weight:750;font-size:.83rem}.guide-steps strong,.guide-steps span{display:block}.guide-steps span{font-size:.9rem;color:var(--mute);margin-top:4px}.guide-close{font-size:.92rem;color:var(--mute)}
-.reading-stage{background:#fff}.reading-question{padding:12px 14px;text-align:left}.reading-question section+section{margin-top:15px;border-top:1px solid var(--line);padding-top:12px}.reading-question h3{color:var(--green);margin-bottom:7px}.reading-question img,.reading-question svg{display:block;max-width:min(100%,440px);height:auto;margin:9px auto}.reading-question math[display="block"]{display:block;margin:8px 0;max-width:100%;overflow-x:auto}.reading-question .reading-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(75px,1fr));gap:8px 22px;padding:0 0 0 22px;margin-top:14px}.reading-choices li{padding:5px 3px}.reading-choices img{max-width:100%}.reading-status{padding:10px}.jump-question select{min-height:35px;font-size:.85rem}
+.reading-stage{background:#fff}
+.reading-question{padding:12px 14px;text-align:left}
+.reading-question section+section{margin-top:15px;border-top:1px solid var(--line);padding-top:12px}
+.reading-question h3,.paper-question-label{color:var(--green);margin-bottom:7px}
+.reading-question img,.reading-question svg{display:block;max-width:min(100%,440px);height:auto;margin:9px auto}
+.reading-question math[display="block"]{display:block;margin:8px 0;max-width:100%;overflow-x:auto}
+.reading-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px;list-style:none;margin:14px 0 0;padding:0}
+.reading-choices li{display:flex;align-items:flex-start;gap:7px;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.choice-letter{color:var(--green);font-weight:800;flex:none}
+.choice-content{min-width:0;overflow-x:auto}
+.reading-choices img{max-width:100%}
+.reading-status{padding:10px}
+.jump-question select{min-height:35px;font-size:.85rem}
+.submission{margin-top:10px;font-weight:650}
+.feedback{display:grid;gap:7px;margin:10px 0}
+.feedback details{border:1px solid var(--line);border-radius:9px}
+.feedback summary{cursor:pointer;padding:8px 10px;font-weight:700;color:var(--green)}
+.feedback-content{padding:0 10px 10px}
+.feedback-content .result-line{margin:0 0 6px}
+.variant-spread{overflow:hidden}
+.variant-stage .variant-spread img{width:200%;max-width:none;margin:0}
+.variant-spread[data-column="right"] img{transform:translateX(-50%)}
 @media(max-width:730px){.guide-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){.guide{padding:13px}.guide-steps{grid-template-columns:1fr}.reading-question{padding:7px 9px}}
 .math-diagram{margin:12px 0;max-width:440px}.math-diagram canvas{display:block;width:100%;height:auto;border:1px solid #ccdccd;border-radius:11px}.math-diagram figcaption{font-size:.87rem;color:var(--mute);padding:5px 2px}

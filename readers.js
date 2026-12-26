@@ -2,16 +2,19 @@ const sourceRoot = "https://live.poshenloh.com";
 const sourceExam = (year, locale="zh") => `${sourceRoot}${locale==="zh"?"/zh":""}/past-contests/amc8/${year}`;
 const examCache = new Map();
 const languageKey = "amc8-reader-language";
+let preferredLanguage;
 function getLanguage() {
+  if(preferredLanguage) return preferredLanguage;
   try {return ["both","zh","en"].includes(localStorage.getItem(languageKey))?localStorage.getItem(languageKey):"both";}
   catch {return "both";}
 }
 function setLanguage(language) {
+  preferredLanguage=language;
   try {localStorage.setItem(languageKey,language);} catch {}
 }
 function examDocument(year,locale) {
   const url=sourceExam(year,locale);
-  if(!examCache.has(url)) examCache.set(url,fetch(url,{credentials:"omit"})
+  if(!examCache.has(url)) examCache.set(url,fetch(url,{credentials:"omit",signal:AbortSignal.timeout?.(12000)})
     .then(response=>{if(!response.ok) throw Error("Question source unavailable");return response.text();})
     .then(html=>{
       const doc=new DOMParser().parseFromString(html,"text/html");
@@ -29,6 +32,7 @@ function sourceNode(node,url) {
   if(node.nodeType===3) return document.createTextNode(node.textContent);
   if(node.nodeType!==1) return null;
   const tag=node.localName.toLowerCase();
+  if(node.hasAttribute("hidden")||node.matches('[class*="Exam_hidden"]')) return null;
   if(["script","style","iframe","object","embed","annotation","annotation-xml","button","input"].includes(tag)) return null;
   if(node.classList?.contains("katex")||node.classList?.contains("katex-display")){
     const math=node.querySelector("math");
@@ -64,11 +68,12 @@ function questionParts(source,number) {
   if(!stem||choices.length!==5) throw Error("Incomplete question");
   return {stem,english,choices};
 }
-async function bilingualQuestion(year,number,language) {
-  const zh=await examDocument(year,"zh");
-  const parts=questionParts(zh,number);
-  const translatedOptions=parts.choices.some(choice=>/\p{Script=Han}/u.test(choice.textContent));
+async function readQuestion(year,number,language) {
+  const source=await examDocument(year,language==="en"?"en":"zh");
+  const parts=questionParts(source,number);
+  const translatedOptions=language==="both"&&parts.choices.some(choice=>/\p{Script=Han}/u.test(choice.textContent));
   const en=language==="both"&&(!parts.english||translatedOptions)?await examDocument(year,"en"):null;
+  const original=en?questionParts(en,number):null;
   const block=document.createElement("article");
   block.className="reading-question";
   const render=(node,label,lang,url)=>{
@@ -78,28 +83,39 @@ async function bilingualQuestion(year,number,language) {
     if(content)section.append(heading,content);
     block.append(section);
   };
-  const china=parts.stem.cloneNode(true);
-  china.querySelectorAll('[class*="Exam_examQuestionEnglishText"]').forEach(node=>node.remove());
-  render(china,"中文题干","zh-CN",zh.url);
-  if(language==="both") {
-    const original=parts.english??questionParts(en,number).stem;
-    render(original,"English","en",zh.url);
+  if(language==="en") {
+    render(parts.stem,"English","en",source.url);
+  } else {
+    const china=parts.stem.cloneNode(true);
+    china.querySelectorAll('[class*="Exam_examQuestionEnglishText"]').forEach(node=>node.remove());
+    render(china,"中文题干","zh-CN",source.url);
   }
-  const answers=document.createElement("ol");
-  answers.className="reading-choices";
-  answers.type="A";
-  const originalOptions=language==="both"&&translatedOptions?questionParts(en,number).choices:null;
+  if(language==="both") {
+    render(parts.english??original.stem,"English","en",parts.english?source.url:en.url);
+  }
+  const choices=document.createElement("ol");
+  choices.className="reading-choices";
+  choices.setAttribute("role","list");
+  choices.setAttribute("aria-label","A–E 选项");
   parts.choices.forEach((choice,i)=>{
     const item=document.createElement("li");
-    item.append(sourceNode(choice,zh.url));
-    if(originalOptions&&originalOptions[i].textContent.trim()!==choice.textContent.trim()) {
+    const letter=document.createElement("span");
+    letter.className="choice-letter";
+    letter.textContent="ABCDE"[i]+".";
+    const content=document.createElement("div");
+    content.className="choice-content";
+    content.lang=language==="en"?"en":"zh-CN";
+    content.append(sourceNode(choice,source.url));
+    const originalChoice=translatedOptions?original.choices[i]:null;
+    if(originalChoice&&originalChoice.textContent.trim()!==choice.textContent.trim()) {
       const english=document.createElement("div");
       english.lang="en";
-      english.append(sourceNode(originalOptions[i],en.url));
-      item.append(english);
+      english.append(sourceNode(originalChoice,en.url));
+      content.append(english);
     }
-    answers.append(item);
+    item.append(letter,content);
+    choices.append(item);
   });
-  block.append(answers);
+  block.append(choices);
   return block;
 }
