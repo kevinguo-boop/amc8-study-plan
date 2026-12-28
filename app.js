@@ -19,7 +19,7 @@ const dayPlus = (date, n) => new Date(Date.parse(date + "T00:00:00Z") + n * 8640
 const breakStart="2027-01-16", breakEnd="2027-01-21";
 const isBreak = date => date>=breakStart&&date<=breakEnd;
 function nextReview(date,n) {const result=dayPlus(date,n);return result>=breakStart&&result<="2027-01-22"?"2027-01-23":result;}
-const fresh = () => ({done:{},flags:{},attempts:{},errors:{},mocks:{},drafts:{},restored:{},questionDrafts:{}});
+const fresh = () => ({done:{},flags:{},attempts:{},errors:{},mocks:{},mockHistory:{},drafts:{},restored:{},questionDrafts:{}});
 function load() {
   try { return {...fresh(),...JSON.parse(localStorage.getItem(key))}; }
   catch { return fresh(); }
@@ -41,6 +41,10 @@ const pdfCache = new Map();
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const zhDate = date => date ? date.slice(5).replace("-", "/") : "—";
 const isDay = value => typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+function mockResults(data,year) {
+  const results=data.mockHistory[year]??[],latest=data.mocks[year];
+  return latest&&JSON.stringify(results.at(-1))!==JSON.stringify(latest)?[...results,latest]:results;
+}
 const weekday = date => "周" + "日一二三四五六"[new Date(date+"T00:00:00Z").getUTCDay()];
 const minutes = day => day.tasks.reduce((sum,task)=>sum+task.minutes,0);
 const link = (url,title,cls="") => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>`;
@@ -133,6 +137,8 @@ function renderDay(day) {
   const [name,body,example,check,answer]=lessons[lessonKey];
   const lesson=knowledge[lessonKey];
   const done=isDone(day);
+  const mock=state.mocks[day.mock];
+  const draft=state.drafts[day.mock];
   const restored=Object.keys(state.restored);
   const practiceTasks=tasksFor(day).map(task=>({key:task.key,ids:qs(task.text)})).filter(task=>task.ids.length);
   const practiceIds=[...new Set([...restored,...practiceTasks.flatMap(task=>task.ids)])];
@@ -140,7 +146,8 @@ function renderDay(day) {
   <div class="day-top"><div><div class="eyebrow">${zhDate(day.date)} · ${weekday(day.date)} · ${day.type}</div><h2>${day.title}</h2><p>${day.goal}</p></div>
   <div class="day-time">${minutes(day)===180?"3 小时":"1 小时"}</div></div>
   <div class="day-options">
-  ${day.mock?btn("mock",`开始 ${day.mock} 真题`,`data-year="${day.mock}"`,"button small solid"):""}
+  ${day.mock?btn("mock",draft?`继续 ${day.mock} 模考`:mock?`再做 ${day.mock} 模考`:`开始 ${day.mock} 真题`,`data-year="${day.mock}"`,"button small solid"):""}
+  ${mock?btn("mock-result",`查看模考结果（${mock.score}/25）`,`data-year="${day.mock}"`,"button small"):""}
   ${practiceIds.length?btn("practice-task",`做今日真题（${practiceIds.length} 道）`,`data-ids="${practiceIds.join(",")}" data-task-ids="${practiceTasks.map(task=>task.key).join(",")}"`,"button small"):""}
   ${!day.mock?btn("daily-extra","按今日重点练新题",`data-id="${day.id}"`,"button small"): ""}
   ${btn("done-day",done?"当天已完成":"标记当天完成",`data-id="${day.id}" aria-pressed="${done}"`,`button small ${done?"active-filter":""}`)}
@@ -223,9 +230,11 @@ function renderHistory() {
     return entries;
   });
   const dayOf=attempt=>isDay(attempt.at)?attempt.at:"";
-  const dates=[...new Set(records.map(({attempt})=>dayOf(attempt)))].sort().reverse();
+  const exams=mockYears.flatMap(year=>mockResults(state,year).map((attempt,index)=>({year,attempt,index})));
+  const dates=[...new Set([...records,...exams].map(({attempt})=>dayOf(attempt)))].sort().reverse();
   const active=dates.includes(historyDay)?historyDay:dates[0];
   const visible=records.filter(({attempt})=>dayOf(attempt)===active);
+  const visibleExams=exams.filter(({attempt})=>dayOf(attempt)===active);
   const drafts=visible.filter(record=>record.index===null).length;
   const correct=visible.filter(record=>record.index!==null&&record.attempt.correct).length;
   return `<div class="page-head"><h1>作答记录</h1><p>选择日期回看做过的题、选项和判分。选好还没提交的题显示为「待提交」。</p></div>
@@ -233,13 +242,14 @@ function renderHistory() {
     ${dates.length?`<label class="field">作答日期<select id="history-day">${dates.map(date=>`<option value="${esc(date)}" ${date===active?"selected":""}>${date||"日期未记录"}</option>`).join("")}</select></label>`:""}
     <div class="actions">${btn("export","导出备份","","button small")}${btn("import","导入备份","","button small")}</div>
   </div>
+  ${visibleExams.length?`<h2>当天模考</h2><div class="actions">${visibleExams.map(({year,attempt,index})=>btn("mock-result",`${year} 年卷 · 第 ${index+1} 次 · ${attempt.score}/25`,`data-year="${year}" data-index="${index}"`,"button small")).join("")}</div>`:""}
   ${visible.length?`<p class="status-line">已提交 ${visible.length-drafts} 次 · 答对 ${correct} 次 · 待提交 ${drafts} 题</p>
     <div class="card history-results"><table class="paper-table">
     <thead><tr><th scope="col">真题</th><th scope="col">作答</th><th scope="col">结果</th><th scope="col">查看</th></tr></thead>
     <tbody>${visible.map(({q,attempt,index})=>`<tr><th scope="row">${row(q)}</th>
       <td>${esc(attempt.choice||"—")}</td><td>${index===null?"待提交":attemptOutcome(attempt)}</td>
       <td>${index===null?btn("question","继续作答",`data-id="${q.key}"`,"button small"):btn("history-result","看结果",`data-id="${q.key}" data-index="${index}"`,"button small")}</td></tr>`).join("")}</tbody>
-    </table></div>`:`<div class="empty">这个浏览器还没有作答记录。如果以前用过其他浏览器或设备，请在那里打开本网页，导出备份后再到这里导入。</div>`}
+    </table></div>`:visibleExams.length?"":`<div class="empty">这个浏览器还没有作答记录。如果以前用过其他浏览器或设备，请在那里打开本网页，导出备份后再到这里导入。</div>`}
   <p class="muted history-note">记录保存在当前浏览器。换设备前请导出备份。</p>`;
 }
 function showHistoryResult(id,index) {
@@ -251,13 +261,17 @@ function showHistoryResult(id,index) {
     <div class="actions">${btn("question","再练一次",`data-id="${q.key}"`,"button small")}</div>`);
 }
 function renderMocks() {
-  return `<div class="page-head"><h1>模考记录</h1><p>每套 25 道，限时 40 分钟。提交后会统计三段分数，并把错题、未答和猜对题加入错题本。</p></div>
+  return `<div class="page-head"><h1>模考记录</h1><p>每次交卷都会保存总分、分段得分和逐题结果。</p></div>
   <div class="mocks-grid">${mockYears.map(year=>plan.find(d=>d.mock===year)??{mock:year,title:"备用模考",date:null}).map(d=>{
     const m=state.mocks[d.mock];
+    const draft=state.drafts[d.mock];
+    const answered=Object.values(draft?.choices??{}).filter(Boolean).length;
+    const results=mockResults(state,d.mock);
     return `<article class="card mock-card"><h3>${d.mock} 年真题</h3><p>${d.date?`计划 ${zhDate(d.date)} · ${d.title.split("｜").at(-1)}`:"备用模考 · 未排入日程"}</p>
-    <div class="mock-score">${m?`${m.score} / 25`:"待模考"}</div>${m?`<p>前三段 ${m.segments.join(" / ")} · 独立做对 ${m.score-m.guessed}</p>`:""}
-    <div class="actions">${btn("mock",state.drafts[d.mock]?"继续作答":m?"再做一套":"开始模考",`data-year="${d.mock}"`,"button small solid")}
-    ${m?btn("mock-result","看结果",`data-year="${d.mock}"`,"button small"):""}</div></article>`;
+    <div class="mock-score">${m?`${m.score} / 25`:"待模考"}</div>${m?`<p>最近一次 · ${m.segments.join(" / ")} · 独立做对 ${m.score-m.guessed}</p>`:""}
+    ${draft?`<p>待交卷 · 已填 ${answered} / 25 题</p>`:""}
+    <div class="actions">${btn("mock",draft?"继续作答":m?"再做一套":"开始模考",`data-year="${d.mock}"`,"button small solid")}</div>
+    ${results.map((attempt,index)=>btn("mock-result",`第 ${index+1} 次 · ${isDay(attempt.at)?attempt.at+" · ":""}${attempt.score}/25`,`data-year="${d.mock}" data-index="${index}"`,"button small")).reverse().join("")}</article>`;
   }).join("")}</div>`;
 }
 
@@ -333,7 +347,7 @@ async function drawPaper(language=getLanguage()) {
 function record(id,choice,guessed=false) {
   const q=byKey.get(id),correct=q.answer===null?null:q.answer===choice;
   delete state.restored[id];
-  (state.attempts[id]??=[]).push({choice,guessed,correct,at:today()});
+  (state.attempts[id]??=[]).push({choice,guessed,correct,at:today(),entryId:crypto.randomUUID(),savedAt:Date.now()});
   let item=state.errors[id];
   if(correct===false||guessed||!choice) {
     item??={stage:0,misses:0,last:null,note:"",reason:""};
@@ -529,17 +543,20 @@ function submitMock() {
   const items=bank.filter(q=>q.year===year).map(q=>({id:q.key,...record(q.key,draft.choices[q.number]||"",Boolean(draft.guesses[q.number]))}));
   const segments=[items.slice(0,15),items.slice(15,20),items.slice(20)].map(group=>group.filter(a=>a.correct).length);
   const score=segments.reduce((sum,n)=>sum+n,0);
-  state.mocks[year]={score,segments,guessed:items.filter(a=>a.correct&&a.guessed).length,items,at:today()};
+  const result={score,segments,guessed:items.filter(a=>a.correct&&a.guessed).length,items,at:today(),entryId:crypto.randomUUID(),savedAt:Date.now()};
+  state.mockHistory[year]=[...mockResults(state,year),result];
+  state.mocks[year]=result;
   delete state.drafts[year];
   const day=plan.find(d=>d.mock===year),task=day?.tasks.find(t=>t.label==="整卷");
   if(task) state.done[task.key]=true;
-  storeState();render();showMockResult(year);
+  const saved=storeState();render();showMockResult(year,undefined,saved);
 }
-function showMockResult(year) {
-  const m=state.mocks[year];
+function showMockResult(year,index,saved=true) {
+  const m=index===undefined?state.mocks[year]:mockResults(state,year)[index];
   if(!m) return;
   session={mode:"result"};
   openModal(`${heading(year+" 年模考结果")}<div class="result-line">卷面 <strong>${m.score}/25</strong> · 独立做对 <strong>${m.score-m.guessed}</strong> · 猜对 ${m.guessed} 道</div>
+  <p class="submission">${isDay(m.at)?m.at+" · ":""}${saved?"成绩已保存，可在「模考记录」回看。":"已判分，请导出备份保留成绩。"}</p>
   <p>第 1–15 题 ${m.segments[0]}/15 · 第 16–20 题 ${m.segments[1]}/5 · 第 21–25 题 ${m.segments[2]}/5</p>
   <div class="feedback">
     <details open><summary>正确答案与逐题判分</summary><div class="feedback-content">
@@ -552,7 +569,7 @@ function showMockResult(year) {
         return `<details><summary>第 ${q.number} 题</summary><div class="feedback-content">${solutionText(q)}</div></details>`;
       }).join("")}
     </div></details>
-  </div><div class="actions">${btn("open-errors","去错题本","","button small solid")}</div>`);
+  </div><div class="actions">${btn("mock-history-open","看模考记录","","button small solid")}${btn("open-errors","去错题本","","button small")}${btn("export","导出备份","","button small")}</div>`);
 }
 function editError(id) {
   const q=byKey.get(id), e=state.errors[id];
@@ -685,7 +702,7 @@ function readSnapshot() {
 }
 function share() {
   const url=location.href.split(/[?#]/)[0];
-  const scores=Object.values(state.mocks).map(m=>m.score);
+  const scores=mockYears.flatMap(year=>mockResults(state,year).map(m=>m.score));
   const summary={count:plan.filter(isDone).length,tasks:activeTasks.filter(t=>state.done[t.key]).length,errors:pending().length,best:scores.length?Math.max(...scores):null};
   openModal(`${heading("分享备考计划")}<div class="dialog-stack">
     <label class="field">计划链接<input id="share-url" readonly value="${esc(url)}"></label>
@@ -705,22 +722,68 @@ function exportState() {
   const a=document.createElement("a");a.href=url;a.download=`AMC8-进度备份-${today()}.json`;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function mergeRecords(current,incoming,recordKey) {
+  const merged=[...current],counts=new Map();
+  for(const entry of current) {
+    const id=recordKey(entry);
+    counts.set(id,(counts.get(id)??0)+1);
+  }
+  for(const entry of incoming) {
+    const id=recordKey(entry),remaining=counts.get(id)??0;
+    if(remaining) counts.set(id,remaining-1);
+    else merged.push(entry);
+  }
+  const day=entry=>isDay(entry.at)?entry.at:"";
+  return merged.sort((a,b)=>day(a).localeCompare(day(b))||(a.savedAt||0)-(b.savedAt||0));
+}
+function mergeBackup(incoming) {
+  const combined={
+    done:{...incoming.done,...state.done},flags:{...incoming.flags,...state.flags},
+    attempts:{...state.attempts},errors:{...state.errors},
+    mocks:{},mockHistory:{},drafts:{...incoming.drafts,...state.drafts},
+    restored:{...incoming.restored,...state.restored},questionDrafts:{...incoming.questionDrafts,...state.questionDrafts}
+  };
+  for(const [id,attempts] of Object.entries(incoming.attempts)) {
+    combined.attempts[id]=mergeRecords(state.attempts[id]??[],attempts,entry=>entry.entryId??JSON.stringify([entry.at,entry.choice,entry.guessed,entry.correct]));
+  }
+  for(const [id,error] of Object.entries(incoming.errors)) {
+    const current=state.errors[id];
+    if(!current) {combined.errors[id]=error;continue;}
+    const newer=error.last>current.last?error:current;
+    combined.errors[id]={...newer,misses:Math.max(error.misses,current.misses),reason:newer.reason||current.reason||error.reason,note:newer.note||current.note||error.note};
+  }
+  for(const id of Object.keys(combined.errors)) delete combined.restored[id];
+  for(const [id,draft] of Object.entries(combined.questionDrafts)) {
+    if(incoming.questionDrafts[id]?.at>draft.at) combined.questionDrafts[id]=incoming.questionDrafts[id];
+  }
+  for(const year of mockYears) {
+    const results=mergeRecords(mockResults(state,year),mockResults(incoming,year),entry=>entry.entryId??JSON.stringify([entry.at,entry.items.map(item=>[item.id,item.choice,item.guessed])]));
+    if(!results.length) continue;
+    combined.mockHistory[year]=results;
+    combined.mocks[year]=results.at(-1);
+  }
+  return combined;
+}
 async function importState(file) {
   try {
     if(file.size>3000000) throw Error();
     const parsed=JSON.parse(await file.text());
-    const data={restored:{},questionDrafts:{},...parsed.data};
+    const data={...fresh(),...parsed.data};
     if(parsed.format!==key||!parsed.data||!Object.keys(fresh()).every(k=>data[k]&&typeof data[k]==="object"&&!Array.isArray(data[k]))) throw Error();
     const validChoice=v=>["","A","B","C","D","E"].includes(v);
     const validAttempt=a=>a&&validChoice(a.choice)&&(typeof a.correct==="boolean"||a.correct===null)&&typeof a.guessed==="boolean";
+    const validMock=(year,m)=>mockYears.includes(Number(year))&&m&&Number.isInteger(m.score)&&Number.isInteger(m.guessed)&&Array.isArray(m.segments)&&m.segments.length===3&&m.segments.every(Number.isInteger)&&Array.isArray(m.items)&&m.items.length===25&&m.items.every(a=>validAttempt(a)&&byKey.get(a.id)?.year===Number(year));
     for(const [k,e] of Object.entries(data.errors)) if(!byKey.has(k)||!e||!Number.isInteger(e.stage)||e.stage<0||e.stage>3||!Number.isInteger(e.misses)||e.misses<0||e.stage<3&&!isDay(e.due)||typeof e.reason!=="string"||typeof e.note!=="string") throw Error();
     for(const [id,queued] of Object.entries(data.restored)) if(!byKey.has(id)||queued!==true||Object.hasOwn(data.errors,id)) throw Error();
     for(const [k,attempts] of Object.entries(data.attempts)) if(!byKey.has(k)||!Array.isArray(attempts)||!attempts.every(validAttempt)) throw Error();
     for(const [id,draft] of Object.entries(data.questionDrafts)) if(!byKey.has(id)||!draft||!draft.choice||!validChoice(draft.choice)||typeof draft.guessed!=="boolean"||!isDay(draft.at)) throw Error();
-    for(const [year,m] of Object.entries(data.mocks)) if(!mockYears.includes(Number(year))||!m||!Number.isInteger(m.score)||!Number.isInteger(m.guessed)||!Array.isArray(m.segments)||m.segments.length!==3||!m.segments.every(Number.isInteger)||!Array.isArray(m.items)||m.items.length!==25||!m.items.every(a=>validAttempt(a)&&byKey.has(a.id))) throw Error();
+    for(const [year,m] of Object.entries(data.mocks)) if(!validMock(year,m)) throw Error();
+    for(const [year,results] of Object.entries(data.mockHistory)) if(!Array.isArray(results)||!results.every(m=>validMock(year,m))) throw Error();
     for(const [year,d] of Object.entries(data.drafts)) if(!mockYears.includes(Number(year))||!d||!Number.isFinite(d.start)||!d.choices||!Object.values(d.choices).every(validChoice)||!d.guesses||!Object.values(d.guesses).every(v=>typeof v==="boolean")) throw Error();
-    if(!window.confirm("用备份替换当前浏览器里的进度、成绩和错题吗？")) return;
-    state=Object.fromEntries(Object.keys(fresh()).map(k=>[k,data[k]]));storeState();render();notify("备份已导入。");
+    if(!window.confirm("将这份备份合并到此浏览器？已有作答记录和模考成绩会保留。")) return;
+    state=mergeBackup(data);
+    const saved=storeState();render();
+    if(saved) notify("备份已合并。可在「作答记录」和「模考记录」查看。");
   } catch {notify("无法读取这份备份。请选择从本网站导出的 JSON 文件。");}
 }
 function goDay(id,scroll=false) {
@@ -768,7 +831,8 @@ document.addEventListener("click",event=>{
     case "open-errors":closeModal();errorFilter="pending";nav("errors");break;
     case "close":closeModal();break;
     case "mock":startMock(Number(year));break;
-    case "mock-result":showMockResult(Number(year));break;
+    case "mock-result":showMockResult(Number(year),index===undefined?undefined:Number(index));break;
+    case "mock-history-open":closeModal();nav("mocks");break;
     case "timer-start":setMockClock(Date.now());$("#mock-reset")?.focus();break;
     case "timer-reset":setMockClock(0);break;
     case "paper-language": {
