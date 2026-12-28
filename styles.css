@@ -43,6 +43,13 @@ dialog{background:white;color:var(--ink);border:1px solid #c8d7c8;border-radius:
 .feedback-content .result-line{margin:0 0 6px}
 .solution-text{line-height:1.7;font-size:.95rem}
 .mock-solutions details+details{margin-top:5px}
+.history-tools{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.history-tools .field{min-width:160px}
+.history-results{overflow-x:auto}
+.history-results .paper-table :is(th,td){padding:8px 10px;vertical-align:middle}
+.history-results tbody th{font-weight:600}
+.history-note,#draft-status:not(:empty){margin-top:8px}
+@media(max-width:660px){.site-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.site-nav button{padding-inline:2px}.history-results .paper-table :is(th,td){padding:6px}}
 .variant-spread{overflow:hidden}
 .variant-stage .variant-spread img{width:200%;max-width:none;margin:0}
 .variant-spread[data-column="right"] img{transform:translateX(-50%)}
