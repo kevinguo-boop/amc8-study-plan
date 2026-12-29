@@ -44,10 +44,14 @@ dialog{background:white;color:var(--ink);border:1px solid #c8d7c8;border-radius:
 .solution-text{line-height:1.7;font-size:.95rem}
 .mock-solutions details+details{margin-top:5px}
 .history-tools{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.history-controls{display:flex;align-items:flex-end;gap:10px 16px;flex-wrap:wrap}
 .history-tools .field{min-width:160px}
+.history-group+.history-group{margin-top:22px}
+.history-exams{margin:8px 0}
 .history-results{overflow-x:auto}
 .history-results .paper-table :is(th,td){padding:8px 10px;vertical-align:middle}
 .history-results tbody th{font-weight:600}
+.history-date{white-space:nowrap}
 .history-note,#draft-status:not(:empty){margin-top:8px}
 @media(max-width:660px){.site-nav{grid-template-columns:repeat(5,minmax(0,1fr))}.site-nav button{padding-inline:2px}.history-results .paper-table :is(th,td){padding:6px}}
 .variant-spread{overflow:hidden}

@@ -5,7 +5,6 @@ const modal = $("#dialog");
 const allQuestions = [...bank,...alternateBank];
 const byKey = new Map(allQuestions.map(q => [q.key, q]));
 const activeTasks = plan.flatMap(day => day.tasks.filter(task => !task.rest));
-const taskKeys = new Set(activeTasks.map(task => task.key));
 const mockYears = [2023,2020,2022,2024,2025,2026];
 const mockSeconds = 40*60;
 const preferredModule = {
@@ -19,7 +18,7 @@ const dayPlus = (date, n) => new Date(Date.parse(date + "T00:00:00Z") + n * 8640
 const breakStart="2027-01-16", breakEnd="2027-01-21";
 const isBreak = date => date>=breakStart&&date<=breakEnd;
 function nextReview(date,n) {const result=dayPlus(date,n);return result>=breakStart&&result<="2027-01-22"?"2027-01-23":result;}
-const fresh = () => ({done:{},flags:{},attempts:{},errors:{},mocks:{},mockHistory:{},drafts:{},restored:{},questionDrafts:{}});
+const fresh = () => ({done:{},flags:{},attempts:{},errors:{},mocks:{},mockHistory:{},drafts:{},restored:{},questionDrafts:{},dailyExtras:{}});
 function load() {
   try { return {...fresh(),...JSON.parse(localStorage.getItem(key))}; }
   catch { return fresh(); }
@@ -31,7 +30,8 @@ let selected = (plan.find(day => day.date === today()) ?? (today() > plan.at(-1)
 const filters = {module:"",kind:"",difficulty:"",year:"",form:"",status:"",unlocked:false};
 let limit = 21;
 let errorFilter = "due";
-let historyDay = null;
+let historyMode = "day";
+let historyFilter = "";
 let session = null;
 let timer = null;
 let toastTimer = null;
@@ -50,7 +50,8 @@ const minutes = day => day.tasks.reduce((sum,task)=>sum+task.minutes,0);
 const link = (url,title,cls="") => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>`;
 const btn = (action,title,data="",cls="button") => `<button class="${cls}" type="button" data-action="${action}" ${data}>${title}</button>`;
 const badge = (s,cls="") => `<span class="badge ${cls}">${esc(s)}</span>`;
-const row = q => `${q.year} 年 ${q.form?variantForms[q.form].label:"标准卷"} · 第 ${q.number} 题`;
+const paperName = (year,form) => `${year} 年 ${form?variantForms[form].label:"标准卷"}`;
+const row = q => `${paperName(q.year,q.form)} · 第 ${q.number} 题`;
 const paperUrl = year => `https://live.poshenloh.com/images/past-contests/pdf/amc8-${year}-exam.pdf`;
 const paperQuestionUrl = q => paperUrl(q.year)+"#page="+getPage(q);
 function storeState() {
@@ -69,6 +70,7 @@ function qs(text) {
     .flatMap(([,year,numbers])=>numbers.split("、").map(n=>`${year}-${n}`)).filter(id=>byKey.has(id));
 }
 const tasksFor = day => day.tasks.filter(task=>!task.rest);
+const dailyPracticeTasks = day => tasksFor(day).map(task=>({key:task.key,ids:qs(task.text)})).filter(task=>task.ids.length);
 const isDone = day => tasksFor(day).every(task=>state.done[task.key]);
 const nextDay = () => plan.find(day=>day.date===today()) ?? plan.find(day=>!isDone(day)) ?? plan.at(-1);
 const pending = () => Object.entries(state.errors).filter(([,error])=>error.stage<3);
@@ -139,17 +141,14 @@ function renderDay(day) {
   const done=isDone(day);
   const mock=state.mocks[day.mock];
   const draft=state.drafts[day.mock];
-  const restored=Object.keys(state.restored);
-  const practiceTasks=tasksFor(day).map(task=>({key:task.key,ids:qs(task.text)})).filter(task=>task.ids.length);
-  const practiceIds=[...new Set([...restored,...practiceTasks.flatMap(task=>task.ids)])];
+  const hasPractice=!day.mock||dailyPracticeTasks(day).length||Object.keys(state.restored).length;
   return `<article id="day-detail" class="card day-card">
   <div class="day-top"><div><div class="eyebrow">${zhDate(day.date)} · ${weekday(day.date)} · ${day.type}</div><h2>${day.title}</h2><p>${day.goal}</p></div>
   <div class="day-time">${minutes(day)===180?"3 小时":"1 小时"}</div></div>
   <div class="day-options">
   ${day.mock?btn("mock",draft?`继续 ${day.mock} 模考`:mock?`再做 ${day.mock} 模考`:`开始 ${day.mock} 真题`,`data-year="${day.mock}"`,"button small solid"):""}
   ${mock?btn("mock-result",`查看模考结果（${mock.score}/25）`,`data-year="${day.mock}"`,"button small"):""}
-  ${practiceIds.length?btn("practice-task",`做今日真题（${practiceIds.length} 道）`,`data-ids="${practiceIds.join(",")}" data-task-ids="${practiceTasks.map(task=>task.key).join(",")}"`,"button small"):""}
-  ${!day.mock?btn("daily-extra","按今日重点练新题",`data-id="${day.id}"`,"button small"): ""}
+  ${hasPractice?btn("daily-practice","今日练习",`data-id="${day.id}"`,day.mock?"button small":"button small solid"):""}
   ${btn("done-day",done?"当天已完成":"标记当天完成",`data-id="${day.id}" aria-pressed="${done}"`,`button small ${done?"active-filter":""}`)}
   </div>
   <details class="lesson" ${day.type==="补知识"?"open":""}><summary>今日知识卡 · ${name}</summary><div class="lesson-content">
@@ -219,8 +218,42 @@ function renderErrors() {
 }
 function attemptOutcome(attempt) {
   if(!attempt.choice) return "未答";
-  if(attempt.correct===null) return "待核对";
-  return attempt.correct?(attempt.guessed?"猜对":"答对"):"答错";
+  const guessed=attempt.guessed?"（猜）":"";
+  if(attempt.correct===null) return "待核对"+guessed;
+  return attempt.correct?(attempt.guessed?"猜对":"答对"):"答错"+guessed;
+}
+const recordedDay = attempt => isDay(attempt.at)?attempt.at:"";
+const newestFirst = (a,b) => recordedDay(b.attempt).localeCompare(recordedDay(a.attempt))||(b.attempt.savedAt||0)-(a.attempt.savedAt||0);
+function groupHistory(records,exams,byPaper) {
+  const groups=new Map();
+  function groupFor(attempt,year,form="") {
+    const date=recordedDay(attempt);
+    const id=byPaper?`${year}-${form||"standard"}`:date||"undated";
+    if(!groups.has(id)) groups.set(id,{id,label:byPaper?paperName(year,form):date||"日期未记录",year,form,date,records:[],exams:[]});
+    return groups.get(id);
+  }
+  for(const record of records) groupFor(record.attempt,record.q.year,record.q.form).records.push(record);
+  for(const exam of exams) groupFor(exam.attempt,exam.year).exams.push(exam);
+  return [...groups.values()].sort((a,b)=>byPaper?b.year-a.year||a.form.localeCompare(b.form):b.date.localeCompare(a.date));
+}
+function renderHistoryGroup(group,byPaper) {
+  const {records,exams,id,label}=group;
+  records.sort((a,b)=>(byPaper?a.q.number-b.q.number:0)||newestFirst(a,b));
+  exams.sort(newestFirst);
+  const drafts=records.filter(record=>record.index===null).length;
+  const correct=records.filter(record=>record.index!==null&&record.attempt.correct).length;
+  return `<section class="history-group" aria-labelledby="history-${id}">
+    <h2 id="history-${id}">${label}</h2>
+    ${exams.length?`<div class="actions history-exams">${exams.map(({year,attempt,index})=>btn("mock-result",`模考 · ${byPaper?recordedDay(attempt)||"日期未记录":paperName(year)} · 第 ${index+1} 次 · ${attempt.score}/25`,`data-year="${year}" data-index="${index}"`,"button small")).join("")}</div>`:""}
+    ${records.length?`<p class="status-line">已提交 ${records.length-drafts} 次 · 答对 ${correct} 次 · 待提交 ${drafts} 题</p>
+      <div class="card history-results"><table class="paper-table" aria-labelledby="history-${id}">
+      <thead><tr><th scope="col">真题</th>${byPaper?'<th scope="col">作答日期</th>':""}<th scope="col">作答</th><th scope="col">结果</th><th scope="col">查看</th></tr></thead>
+      <tbody>${records.map(({q,attempt,index})=>`<tr><th scope="row">${row(q)}</th>
+        ${byPaper?`<td class="history-date">${recordedDay(attempt)||"未记录"}</td>`:""}
+        <td>${esc(attempt.choice||"—")}</td><td>${index===null?`待提交${attempt.guessed?"（猜）":""}`:attemptOutcome(attempt)}</td>
+        <td>${index===null?btn("question","继续作答",`data-id="${q.key}"`,"button small"):btn("history-result","看结果",`data-id="${q.key}" data-index="${index}"`,"button small")}</td></tr>`).join("")}</tbody>
+      </table></div>`:""}
+  </section>`;
 }
 function renderHistory() {
   const records=allQuestions.flatMap(q=>{
@@ -229,27 +262,20 @@ function renderHistory() {
     if(draft) entries.push({q,attempt:draft,index:null});
     return entries;
   });
-  const dayOf=attempt=>isDay(attempt.at)?attempt.at:"";
   const exams=mockYears.flatMap(year=>mockResults(state,year).map((attempt,index)=>({year,attempt,index})));
-  const dates=[...new Set([...records,...exams].map(({attempt})=>dayOf(attempt)))].sort().reverse();
-  const active=dates.includes(historyDay)?historyDay:dates[0];
-  const visible=records.filter(({attempt})=>dayOf(attempt)===active);
-  const visibleExams=exams.filter(({attempt})=>dayOf(attempt)===active);
-  const drafts=visible.filter(record=>record.index===null).length;
-  const correct=visible.filter(record=>record.index!==null&&record.attempt.correct).length;
-  return `<div class="page-head"><h1>作答记录</h1><p>选择日期回看做过的题、选项和判分。选好还没提交的题显示为「待提交」。</p></div>
+  const byPaper=historyMode==="paper";
+  const groups=groupHistory(records,exams,byPaper);
+  const active=groups.some(group=>group.id===historyFilter)?historyFilter:"";
+  const visible=active?groups.filter(group=>group.id===active):groups;
+  return `<div class="page-head"><h1>作答记录</h1><p>回看做过的题、选项和判分。还没提交的题显示为「待提交」。</p></div>
   <div class="card info-panel history-tools">
-    ${dates.length?`<label class="field">作答日期<select id="history-day">${dates.map(date=>`<option value="${esc(date)}" ${date===active?"selected":""}>${date||"日期未记录"}</option>`).join("")}</select></label>`:""}
+    <div class="history-controls">
+      <div class="actions" role="group" aria-label="作答记录排序方式">${[["day","按作答日期"],["paper","按试卷"]].map(([mode,label])=>btn("history-mode",label,`data-mode="${mode}" aria-pressed="${historyMode===mode}"`,`button small ${historyMode===mode?"active-filter":""}`)).join("")}</div>
+      ${groups.length?`<label class="field">${byPaper?"试卷":"作答日期"}<select id="history-filter"><option value="">${byPaper?"全部试卷":"全部日期"}</option>${groups.map(({id,label})=>`<option value="${id}" ${id===active?"selected":""}>${label}</option>`).join("")}</select></label>`:""}
+    </div>
     <div class="actions">${btn("export","导出备份","","button small")}${btn("import","导入备份","","button small")}</div>
   </div>
-  ${visibleExams.length?`<h2>当天模考</h2><div class="actions">${visibleExams.map(({year,attempt,index})=>btn("mock-result",`${year} 年卷 · 第 ${index+1} 次 · ${attempt.score}/25`,`data-year="${year}" data-index="${index}"`,"button small")).join("")}</div>`:""}
-  ${visible.length?`<p class="status-line">已提交 ${visible.length-drafts} 次 · 答对 ${correct} 次 · 待提交 ${drafts} 题</p>
-    <div class="card history-results"><table class="paper-table">
-    <thead><tr><th scope="col">真题</th><th scope="col">作答</th><th scope="col">结果</th><th scope="col">查看</th></tr></thead>
-    <tbody>${visible.map(({q,attempt,index})=>`<tr><th scope="row">${row(q)}</th>
-      <td>${esc(attempt.choice||"—")}</td><td>${index===null?"待提交":attemptOutcome(attempt)}</td>
-      <td>${index===null?btn("question","继续作答",`data-id="${q.key}"`,"button small"):btn("history-result","看结果",`data-id="${q.key}" data-index="${index}"`,"button small")}</td></tr>`).join("")}</tbody>
-    </table></div>`:visibleExams.length?"":`<div class="empty">这个浏览器还没有作答记录。如果以前用过其他浏览器或设备，请在那里打开本网页，导出备份后再到这里导入。</div>`}
+  ${visible.length?visible.map(group=>renderHistoryGroup(group,byPaper)).join(""):`<div class="empty">这个浏览器还没有作答记录。如果以前用过其他浏览器或设备，请在那里打开本网页，导出备份后再到这里导入。</div>`}
   <p class="muted history-note">记录保存在当前浏览器。换设备前请导出备份。</p>`;
 }
 function showHistoryResult(id,index) {
@@ -344,10 +370,12 @@ async function drawPaper(language=getLanguage()) {
       ${link(sourceExam(q.year,language==="en"?"en":"zh"),"打开题源网页 ↗","button small")}</div>`;
   } finally {if(isCurrent()) stage.removeAttribute("aria-busy");}
 }
-function record(id,choice,guessed=false) {
+function record(id,choice,guessed=false,dailyId) {
   const q=byKey.get(id),correct=q.answer===null?null:q.answer===choice;
   delete state.restored[id];
-  (state.attempts[id]??=[]).push({choice,guessed,correct,at:today(),entryId:crypto.randomUUID(),savedAt:Date.now()});
+  const attempt={choice,guessed,correct,at:today(),entryId:crypto.randomUUID(),savedAt:Date.now()};
+  if(dailyId!==undefined) attempt.dailyId=dailyId;
+  (state.attempts[id]??=[]).push(attempt);
   let item=state.errors[id];
   if(correct===false||guessed||!choice) {
     item??={stage:0,misses:0,last:null,note:"",reason:""};
@@ -375,12 +403,21 @@ function restoreError(id) {
   state.restored[id]=true;
   storeState();
   render();
-  notify("已移出错题本。下次点「做今日真题」即可继续练习。");
+  notify("已移出错题本。下次点「今日练习」即可继续练习。");
 }
-function startQuestions(ids,scheduledTasks=[]) {
+function startQuestions(ids,{day,scheduledTasks=[]}={}) {
   const all=[...new Set(ids)].filter(id=>byKey.has(id));
   if(!all.length) {notify("当前没有可练的题目。");return;}
-  session={mode:"question",ids:all,index:0,scheduledTasks,daily:view==="plan",results:[]};
+  const results=day?all.map(id=>{
+    if(state.restored[id]) return null;
+    const attempts=state.attempts[id]??[];
+    const completedTask=scheduledTasks.some(task=>state.done[task.key]&&task.ids.includes(id));
+    const previous=attempts.findLast(attempt=>attempt.dailyId===day.id)
+      ??attempts.findLast(attempt=>attempt.dailyId===undefined&&attempt.at===day.date&&attempt.choice)
+      ??(completedTask?attempts.at(-1):null);
+    return previous?{...previous,saved:true}:null;
+  }):[];
+  session={mode:"question",ids:all,index:Math.max(0,results.findIndex(result=>!result)),scheduledTasks,daily:view==="plan",dailyId:day?.id,results};
   openQuestion();
 }
 function goQuestion(index) {
@@ -417,7 +454,7 @@ function solutionText(q) {
 }
 function questionFeedback(q,result) {
   const form=q.form?variantForms[q.form]:null;
-  const feedback=result?(result.correct===null?"本次作答已保存":result.correct?"答对":"已加入错题复测"):"";
+  const feedback=result?(result.correct===null?"本次作答已保存":result.correct&&!result.guessed?"答对":"已加入错题复测"):"";
   return `<div class="feedback">
     <details><summary>答案</summary><div class="feedback-content">
       <p class="result-line ${result?.correct===false?"wrong":""}">
@@ -432,6 +469,7 @@ function openQuestion() {
   session.year=q.year;
   session.number=q.number;
   const {daily,index,ids,results}=session;
+  const extra=state.dailyExtras[session.dailyId]?.includes(q.key);
   const result=results[index];
   const draft=state.questionDrafts[q.key];
   const review=state.errors[q.key];
@@ -446,14 +484,14 @@ function openQuestion() {
     ${q.form?variantPaperShell(q):paperShell()}${questionFeedback(q,result)}
     </div><div>
     <div class="tools">${badge(q.module)} ${badge(q.kind)} ${badge(q.difficulty,"level-"+q.difficulty)}</div>
-    <p class="muted">本组第 ${session.index+1} / ${session.ids.length} 道</p>
+    <p class="muted">${extra?"同主题加练 · ":""}本组第 ${session.index+1} / ${session.ids.length} 道</p>
     ${review&&!result?`<p class="muted">复测 ${review.stage}/3</p>`:""}
     ${result?`<p class="submission" role="status">${result.saved?"已保存":"已判分，请导出备份"} · ${result.choice?"本次作答 "+result.choice:"本题未作答"}${result.guessed?" · 已标记猜题":""}</p>
       ${daily?"":`<div class="actions">${btn("mark-question","加入错题",`data-id="${q.key}"`,"button small")}</div>
       <div class="actions" style="margin-top:10px">${isLast?btn("finish-set","完成这一组","","button solid"):btn("question-next","下一道","","button solid")}</div>`}`
       :`<form id="question-form"><fieldset style="padding:0;border:0;margin:8px 0"><legend>选择 A–E 中的一项</legend><div class="option-group">
         ${[..."ABCDE"].map(letter=>`<label><input type="radio" name="choice" value="${letter}" required${draft?.choice===letter?" checked":""}>${letter}</label>`).join("")}</div></fieldset>
-        ${daily?"":`<label class="check-line"><input type="checkbox" name="guessed" ${draft?.guessed?"checked":""}>这一题是猜的</label>`}
+        <label class="check-line"><input type="checkbox" name="guessed" ${draft?.guessed?"checked":""}>这一题是猜的</label>
         <div class="actions"><button class="button solid" type="submit">提交作答</button>${daily?"":btn("question-skip","先记为未答")+btn("mark-question","标记复盘",`data-id="${q.key}"`,"button small")}</div>
         <p id="draft-status" class="muted" role="status">${draft?"待提交。点「提交作答」后判分。":""}</p></form>`}
     ${dailyNavigation}</div></div>`,true);
@@ -469,29 +507,36 @@ function openQuestion() {
 function submitQuestion(choice,guessed=false) {
   if(session.results[session.index]) return;
   const id=session.ids[session.index];
-  const result=record(id,choice,guessed);
+  const result=record(id,choice,guessed,session.dailyId);
   delete state.questionDrafts[id];
-  session.results[session.index]={...result,saved:storeState()};
+  session.results[session.index]=result;
+  markPracticeTasks();
+  result.saved=storeState();
   render();openQuestion();
+}
+function markPracticeTasks() {
+  const {scheduledTasks,ids,results}=session;
+  for(const task of scheduledTasks) if(task.ids.every(id=>results[ids.indexOf(id)])) state.done[task.key]=true;
 }
 function saveQuestionDraft(form) {
   if(session?.mode!=="question") return;
   const choice=form.elements.choice.value;
-  if(!choice) return;
+  const guessed=form.elements.guessed.checked;
   const id=session.ids[session.index];
-  state.questionDrafts[id]={choice,guessed:Boolean(form.elements.guessed?.checked),at:today()};
+  if(choice||guessed) state.questionDrafts[id]={choice,guessed,at:today(),savedAt:Date.now()};
+  else delete state.questionDrafts[id];
   const saved=storeState();
-  $("#draft-status",form).textContent=saved?"选项已保存。提交后判分。":"选项暂存在本页，请导出备份。";
+  $("#draft-status",form).textContent=choice||guessed?(saved?"草稿已保存。提交后判分。":"草稿暂存在本页，请导出备份。"):"";
   if(view==="history") render();
 }
 function finishSet() {
   if(session?.mode!=="question") return;
-  const {results,scheduledTasks,ids}=session;
+  const {results,ids}=session;
   const missing=ids.findIndex((_,i)=>!results[i]);
   if(missing>=0) {goQuestion(missing);return;}
   const done=results.filter(r=>r.correct&&!r.guessed).length;
   const ungraded=results.filter(r=>r.correct===null).length;
-  for(const task of scheduledTasks) if(taskKeys.has(task)) state.done[task]=true;
+  markPracticeTasks();
   storeState();render();
   session={mode:"complete"};
   openModal(`${heading("本组已完成")}<p class="result-line">独立做对 <strong>${done} / ${results.length-ungraded}</strong> 道可判分题。${ungraded?`另有 ${ungraded} 道已保存，答案待核对。`:""}</p>
@@ -592,19 +637,32 @@ function variation(id) {
     Number(b.kind===q.kind)-Number(a.kind===q.kind)||Math.abs(a.rating-q.rating)-Math.abs(b.rating-q.rating));
   startQuestions(candidates.slice(0,3).map(candidate=>candidate.key));
 }
-function dailyExtra(id) {
+function startDailyPractice(id) {
   const day=plan.find(d=>d.id===id);
-  const priority=preferredModule[dailyLesson[id-1]];
-  const todays=new Set(day.tasks.flatMap(task=>qs(task.text)));
+  if(!day) return;
+  const scheduledTasks=dailyPracticeTasks(day);
+  const assigned=scheduledTasks.flatMap(task=>task.ids);
+  const restored=Object.keys(state.restored);
+  const completed=Object.keys(state.attempts).filter(key=>state.attempts[key].some(attempt=>attempt.dailyId===id));
+  if(!day.mock&&!Object.hasOwn(state.dailyExtras,id)) {
+    const priorDayCompleted=day.date<today()&&scheduledTasks.length&&scheduledTasks.every(task=>state.done[task.key]);
+    state.dailyExtras[id]=isDone(day)||priorDayCompleted?[]:pickDailyExtras(day,new Set([...assigned,...restored,...completed]));
+    storeState();
+  }
+  const extras=state.dailyExtras[id]??[];
+  startQuestions([...assigned,...restored,...completed.filter(key=>!extras.includes(key)),...extras],{day,scheduledTasks});
+}
+function pickDailyExtras(day,assigned) {
+  const priority=preferredModule[dailyLesson[day.id-1]];
   const weak={};
   for(const [key,e] of pending()) {
     const module=byKey.get(key)?.module;
     if(module) weak[module]=(weak[module]||0)+1+e.misses;
   }
-  const pool=allQuestions.filter(q=>available(q)&&!todays.has(q.key)&&!last(q.key));
+  const pool=allQuestions.filter(q=>available(q)&&!assigned.has(q.key)&&!last(q.key));
   const score=q=>Number(q.module===priority)*100+(priority?0:weak[q.module]||0)*10-Number(q.difficulty==="挑战")*3;
   pool.sort((a,b)=>score(b)-score(a)||a.rating-b.rating);
-  startQuestions(pool.slice(0,4).map(q=>q.key));
+  return pool.slice(0,4).map(q=>q.key);
 }
 
 function printPlan() {
@@ -741,7 +799,7 @@ function mergeBackup(incoming) {
     done:{...incoming.done,...state.done},flags:{...incoming.flags,...state.flags},
     attempts:{...state.attempts},errors:{...state.errors},
     mocks:{},mockHistory:{},drafts:{...incoming.drafts,...state.drafts},
-    restored:{...incoming.restored,...state.restored},questionDrafts:{...incoming.questionDrafts,...state.questionDrafts}
+    restored:{...incoming.restored,...state.restored},questionDrafts:{...incoming.questionDrafts,...state.questionDrafts},dailyExtras:{...state.dailyExtras}
   };
   for(const [id,attempts] of Object.entries(incoming.attempts)) {
     combined.attempts[id]=mergeRecords(state.attempts[id]??[],attempts,entry=>entry.entryId??JSON.stringify([entry.at,entry.choice,entry.guessed,entry.correct]));
@@ -754,7 +812,11 @@ function mergeBackup(incoming) {
   }
   for(const id of Object.keys(combined.errors)) delete combined.restored[id];
   for(const [id,draft] of Object.entries(combined.questionDrafts)) {
-    if(incoming.questionDrafts[id]?.at>draft.at) combined.questionDrafts[id]=incoming.questionDrafts[id];
+    const other=incoming.questionDrafts[id];
+    if(other&&newestFirst({attempt:other},{attempt:draft})<0) combined.questionDrafts[id]=other;
+  }
+  for(const [day,ids] of Object.entries(incoming.dailyExtras)) {
+    combined.dailyExtras[day]=[...new Set([...(combined.dailyExtras[day]??[]),...ids])];
   }
   for(const year of mockYears) {
     const results=mergeRecords(mockResults(state,year),mockResults(incoming,year),entry=>entry.entryId??JSON.stringify([entry.at,entry.items.map(item=>[item.id,item.choice,item.guessed])]));
@@ -776,7 +838,8 @@ async function importState(file) {
     for(const [k,e] of Object.entries(data.errors)) if(!byKey.has(k)||!e||!Number.isInteger(e.stage)||e.stage<0||e.stage>3||!Number.isInteger(e.misses)||e.misses<0||e.stage<3&&!isDay(e.due)||typeof e.reason!=="string"||typeof e.note!=="string") throw Error();
     for(const [id,queued] of Object.entries(data.restored)) if(!byKey.has(id)||queued!==true||Object.hasOwn(data.errors,id)) throw Error();
     for(const [k,attempts] of Object.entries(data.attempts)) if(!byKey.has(k)||!Array.isArray(attempts)||!attempts.every(validAttempt)) throw Error();
-    for(const [id,draft] of Object.entries(data.questionDrafts)) if(!byKey.has(id)||!draft||!draft.choice||!validChoice(draft.choice)||typeof draft.guessed!=="boolean"||!isDay(draft.at)) throw Error();
+    for(const [id,draft] of Object.entries(data.questionDrafts)) if(!byKey.has(id)||!draft||!validChoice(draft.choice)||typeof draft.guessed!=="boolean"||!(draft.choice||draft.guessed)||!isDay(draft.at)) throw Error();
+    for(const [day,ids] of Object.entries(data.dailyExtras)) if(!plan.some(d=>String(d.id)===day)||!Array.isArray(ids)||!ids.every(id=>byKey.has(id))) throw Error();
     for(const [year,m] of Object.entries(data.mocks)) if(!validMock(year,m)) throw Error();
     for(const [year,results] of Object.entries(data.mockHistory)) if(!Array.isArray(results)||!results.every(m=>validMock(year,m))) throw Error();
     for(const [year,d] of Object.entries(data.drafts)) if(!mockYears.includes(Number(year))||!d||!Number.isFinite(d.start)||!d.choices||!Object.values(d.choices).every(validChoice)||!d.guesses||!Object.values(d.guesses).every(v=>typeof v==="boolean")) throw Error();
@@ -795,7 +858,7 @@ document.addEventListener("click",event=>{
   const el=event.target.closest("button[data-action],button[data-view]");
   if(!el) return;
   if(el.dataset.view) {nav(el.dataset.view);return;}
-  const {action,id,year,taskIds,week,filter,ids,index}=el.dataset;
+  const {action,id,year,week,filter,ids,index}=el.dataset;
   const group=()=>String(ids||"").split(",").filter(Boolean);
   switch(action) {
     case "today":if(isBreak(today())) notify("1 月 16–21 日没有学习任务。");else goDay(nextDay().id,true);break;
@@ -812,12 +875,18 @@ document.addEventListener("click",event=>{
       $("[data-action='done-day']")?.focus({preventScroll:true});
       break;
     }
-    case "practice-task":startQuestions(group(),taskIds.split(",").filter(Boolean));break;
+    case "daily-practice":startDailyPractice(Number(id));break;
     case "question":startQuestions([id]);break;
     case "history-result":showHistoryResult(id,Number(index));break;
-    case "history-open":closeModal();historyDay=null;nav("history");break;
+    case "history-open":closeModal();historyFilter="";nav("history");break;
+    case "history-mode": {
+      const {mode}=el.dataset;
+      if(historyMode===mode) break;
+      historyMode=mode;historyFilter="";render();
+      $(`[data-action="history-mode"][data-mode="${mode}"]`)?.focus({preventScroll:true});
+      break;
+    }
     case "bank-set":case "error-set":startQuestions(group());break;
-    case "daily-extra":dailyExtra(Number(id));break;
     case "question-skip":submitQuestion("");break;
     case "question-prev":goQuestion(session.index-1);break;
     case "question-next":goQuestion(session.index+1);break;
@@ -863,7 +932,7 @@ document.addEventListener("click",event=>{
 });
 document.addEventListener("change",event=>{
   const el=event.target;
-  if(el.id==="history-day") {historyDay=el.value;render();$("#history-day")?.focus();return;}
+  if(el.id==="history-filter") {historyFilter=el.value;render();$("#history-filter")?.focus();return;}
   if(el.form?.id==="question-form"&&(el.name==="choice"||el.name==="guessed")) saveQuestionDraft(el.form);
   if(el.dataset.filter) {
     filters[el.dataset.filter]=el.value;
