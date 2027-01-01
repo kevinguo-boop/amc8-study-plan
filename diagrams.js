@@ -19,13 +19,13 @@ function drawLessonDiagrams() {
     canvas.dataset.painted="true";
     const c=canvas.getContext("2d");
     c.scale(2,2);c.lineWidth=1.8;c.lineJoin="round";c.lineCap="round";
-    const ink="#183128", green="#24654c", light="#d8e9b2", paper="#f4f8f1", border="#a6bda7", blue="#385e96";
+    const ink="#30271f", accent="#745023", light="#efe0bc", paper="#faf5ec", border="#b6a383", blue="#385e96";
     c.fillStyle=paper;c.fillRect(0,0,440,178);
     const label=(s,x,y,align="left",color=ink)=>{c.fillStyle=color;c.font="600 15px 'Noto Sans SC','Microsoft YaHei',sans-serif";c.textAlign=align;c.fillText(s,x,y);};
     const box=(x,y,w,h,fill="#fff",stroke=border)=>{c.fillStyle=fill;c.strokeStyle=stroke;c.fillRect(x,y,w,h);c.strokeRect(x,y,w,h);};
-    const line=(coords,color=green,dash=[])=>{c.strokeStyle=color;c.setLineDash(dash);c.beginPath();coords.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();c.setLineDash([]);};
-    const polygon=(coords,fill=light)=>{c.fillStyle=fill;c.strokeStyle=green;c.beginPath();coords.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();c.stroke();};
-    const ball=(x,y,color,r=13)=>{c.fillStyle=color;c.strokeStyle=green;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();c.stroke();};
+    const line=(coords,color=accent,dash=[])=>{c.strokeStyle=color;c.setLineDash(dash);c.beginPath();coords.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke();c.setLineDash([]);};
+    const polygon=(coords,fill=light)=>{c.fillStyle=fill;c.strokeStyle=accent;c.beginPath();coords.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill();c.stroke();};
+    const ball=(x,y,color,r=13)=>{c.fillStyle=color;c.strokeStyle=accent;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();c.stroke();};
     switch(canvas.dataset.diagram) {
       case "fractions":
         for(let i=0;i<8;i++) box(44+i*44,66,44,42,i<3?light:"#fff");
@@ -44,7 +44,7 @@ function drawLessonDiagrams() {
       case "area":
         line([[50,38],[398,38]],border,[4,6]);line([[50,132],[398,132]],border,[4,6]);
         polygon([[62,132],[87,38],[166,132]]);polygon([[232,132],[342,38],[394,132]],"#e2ebf5");
-        line([[87,38],[87,132]],green,[4,4]);line([[342,38],[342,132]],blue,[4,4]);
+        line([[87,38],[87,132]],accent,[4,4]);line([[342,38],[342,132]],blue,[4,4]);
         label("底 3",112,155,"center");label("底 5",315,155,"center");label("同高",206,85,"center");
         break;
       case "pyth":
@@ -54,7 +54,7 @@ function drawLessonDiagrams() {
         break;
       case "circle":
         ball(195,92,"#fff",63);
-        c.fillStyle=light;c.strokeStyle=green;c.beginPath();c.moveTo(195,92);c.lineTo(258,92);c.arc(195,92,63,0,Math.PI/2);c.closePath();c.fill();c.stroke();
+        c.fillStyle=light;c.strokeStyle=accent;c.beginPath();c.moveTo(195,92);c.lineTo(258,92);c.arc(195,92,63,0,Math.PI/2);c.closePath();c.fill();c.stroke();
         label("90°",202,116);label("半径 r",202,83);label("占 1/4 圈",285,116);
         break;
       case "count":
@@ -74,7 +74,7 @@ function drawLessonDiagrams() {
         [49,162,275,388].forEach((x,i)=>{ball(x,93,light,7);label(String(1+i*12),x,125,"center");if(i<3)label("+12",x+57,65,"center");});
         break;
       case "stats":
-        line([[66,27],[66,141],[391,141]],green);
+        line([[66,27],[66,141],[391,141]],accent);
         [1,2,3,4].forEach((i)=>{const y=141-25*i;line([[66,y],[373,y]],border,[3,4]);label(String(i),52,y+4,"center");});
         [[104,2,"70"],[188,4,"80"],[272,3,"90"]].forEach(([x,n,s])=>{box(x,141-25*n,52,25*n,light);label(s,x+26,163,"center");});
         label("人数",75,23);label("分数",380,162);
