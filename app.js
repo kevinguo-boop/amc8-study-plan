@@ -3,7 +3,7 @@ const $ = (selector, base = document) => base.querySelector(selector);
 const screen = $("#screen");
 const modal = $("#dialog");
 const allQuestions = [...bank,...alternateBank];
-const byKey = new Map(allQuestions.map(q => [q.key, q]));
+const byKey = new Map([...allQuestions,...fourthWeekQuestions].map(q => [q.key, q]));
 const activeTasks = plan.flatMap(day => day.tasks.filter(task => !task.rest));
 const mockYears = [2023,2020,2022,2024,2025,2026];
 const mockSeconds = 40*60;
@@ -26,6 +26,7 @@ function load() {
 let state = load();
 let snapshot = readSnapshot();
 let view = "plan";
+let fourthWeekTopic = new URLSearchParams(location.search).get("week")==="4"?fourthWeek[0].id:null;
 let selected = (plan.find(day => day.date === today()) ?? (today() > plan.at(-1).date ? plan.at(-1) : plan[0])).id;
 const filters = {module:"",kind:"",difficulty:"",year:"",form:"",status:"",unlocked:false};
 let limit = 21;
@@ -51,7 +52,7 @@ const link = (url,title,cls="") => `<a class="${cls}" href="${esc(url)}" target=
 const btn = (action,title,data="",cls="button") => `<button class="${cls}" type="button" data-action="${action}" ${data}>${title}</button>`;
 const badge = (s,cls="") => `<span class="badge ${cls}">${esc(s)}</span>`;
 const paperName = (year,form) => `${year} 年 ${form?variantForms[form].label:"标准卷"}`;
-const row = q => `${paperName(q.year,q.form)} · 第 ${q.number} 题`;
+const row = q => `${q.week4?"第四周自编练习":paperName(q.year,q.form)} · 第 ${q.number} 题`;
 const paperUrl = year => `https://live.poshenloh.com/images/past-contests/pdf/amc8-${year}-exam.pdf`;
 const paperQuestionUrl = q => paperUrl(q.year)+"#page="+getPage(q);
 function storeState() {
@@ -71,6 +72,7 @@ function qs(text) {
 }
 const tasksFor = day => day.tasks.filter(task=>!task.rest);
 const dailyPracticeTasks = day => tasksFor(day).map(task=>({key:task.key,ids:qs(task.text)})).filter(task=>task.ids.length);
+const restoredDailyIds = () => Object.keys(state.restored).filter(id=>!byKey.get(id)?.week4);
 const isDone = day => tasksFor(day).every(task=>state.done[task.key]);
 const nextDay = () => plan.find(day=>day.date===today()) ?? plan.find(day=>!isDone(day)) ?? plan.at(-1);
 const pending = () => Object.entries(state.errors).filter(([,error])=>error.stage<3);
@@ -99,6 +101,10 @@ function render() {
   screen.innerHTML={plan:renderPlan,bank:renderBank,errors:renderErrors,mocks:renderMocks,history:renderHistory}[view]();
   drawLessonDiagrams();
 }
+function renderWeekTabs(activeWeek) {
+  return `<div class="week-grid">${weeks.map((_,index)=>`<button type="button" data-action="week" data-week="${index}" aria-pressed="${activeWeek===index}">第 ${index+1} 周</button>`).join("")}
+    <button type="button" data-action="week-four" aria-pressed="${activeWeek===null}">第 4 周</button></div>`;
+}
 function renderPlan() {
   const day=plan.find(d=>d.id===selected)??plan[0], week=weeks[day.week], days=plan.filter(d=>d.week===day.week);
   const completed=plan.filter(isDone).length;
@@ -111,17 +117,16 @@ function renderPlan() {
     <div class="progress-num">${completed}<span> / ${plan.length} 天</span></div>
     <div class="progress-track" aria-label="计划已完成 ${completed} 天，共 ${plan.length} 天" role="progressbar" aria-valuemin="0" aria-valuemax="${plan.length}" aria-valuenow="${completed}"><span style="width:${completed/plan.length*100}%"></span></div></div></section>
   ${renderGuide()}
-  <section id="planner" class="section"><div class="section-heading"><div><h2>${week.name}</h2><p>${week.goal}</p></div></div>
+  ${fourthWeekTopic!==null?renderFourthWeek():`<section id="planner" class="section"><div class="section-heading"><div><h2>${week.name}</h2><p>${week.goal}</p></div></div>
   <div class="planner"><aside class="card rail" aria-label="选择学习日期">
-    <div class="week-label">${week.dates}</div><div class="week-grid">
-    ${weeks.map((_,index)=>`<button type="button" data-action="week" data-week="${index}" aria-pressed="${day.week===index}">第 ${index+1} 周</button>`).join("")}</div>
+    <div class="week-label">${week.dates}</div>${renderWeekTabs(day.week)}
     <div class="day-list">${days.map(d=>{
       const status=isDone(d)?"已完成":tasksFor(d).some(task=>state.done[task.key])?"进行中":"";
       return `<button type="button" class="day-nav ${isDone(d)?"done":""}" data-action="day" data-id="${d.id}" aria-label="${zhDate(d.date)} ${weekday(d.date)} ${d.title}${status?"，"+status:""}" ${d.id===selected?'aria-current="date"':""}>
         <span class="date">${zhDate(d.date)}</span><span class="title">${d.title}</span>
         <span class="state">${status||(d.mock?"模考":"·")}</span></button>`;
     }).join("")}</div><div class="exam"><strong>正式考试 · 1/22 周五</strong><p>17:00–17:40（阿思丹大陆场）</p></div>
-  </aside>${renderDay(day)}</div></section>
+  </aside>${renderDay(day)}</div></section>`}
   <details class="card section expand"><summary>真题来源与复测规则</summary><div class="lesson-content">
     <p><strong>错题优先级</strong>　先练前 20 题里会做却丢分的题，再补反复出现的知识缺口。复测计划按次日、约第 3 天和第 7 天安排；再错会回到次日。</p>
     <p>${link(sources.event,"阿思丹场次公告")}　${link(sources.sample,"MAA 官方样卷")}　${link("https://live.poshenloh.com/past-contests/amc8","LIVE 历年真题")}　${link(sources.archive,"历年题卷与答案")}</p>
@@ -141,7 +146,7 @@ function renderDay(day) {
   const done=isDone(day);
   const mock=state.mocks[day.mock];
   const draft=state.drafts[day.mock];
-  const hasPractice=!day.mock||dailyPracticeTasks(day).length||Object.keys(state.restored).length;
+  const hasPractice=!day.mock||dailyPracticeTasks(day).length||restoredDailyIds().length;
   return `<article id="day-detail" class="card day-card">
   <div class="day-top"><div><div class="eyebrow">${zhDate(day.date)} · ${weekday(day.date)} · ${day.type}</div><h2>${day.title}</h2><p>${day.goal}</p></div>
   <div class="day-time">${minutes(day)===180?"3 小时":"1 小时"}</div></div>
@@ -213,7 +218,7 @@ function renderErrors() {
     <div><strong>${e.stage>=3?"已攻克":`复测 ${e.stage}/3`}</strong><p class="muted">${e.stage>=3?"":`下次 ${zhDate(e.due)}`}${a?` · 上次 ${a.choice || "未答"}`:""}</p></div>
     <div class="actions">${btn("question",e.stage?"再练":"重做",`data-id="${id}"`,"button small solid")}
     ${btn("variation","同类变式",`data-id="${id}"`,"button small")}${btn("edit-error","记错因",`data-id="${id}"`,"button small")}
-    ${btn("restore-error","恢复到每日练习",`data-id="${id}"`,"button small ghost")}</div></article>`;
+    ${btn("restore-error",q.week4?"恢复到第四周练习":"恢复到每日练习",`data-id="${id}"`,"button small ghost")}</div></article>`;
   }).join("")}`;
 }
 function attemptOutcome(attempt) {
@@ -229,10 +234,10 @@ function groupHistory(records,exams,byPaper) {
   function groupFor(attempt,year,form="") {
     const date=recordedDay(attempt);
     const id=byPaper?`${year}-${form||"standard"}`:date||"undated";
-    if(!groups.has(id)) groups.set(id,{id,label:byPaper?paperName(year,form):date||"日期未记录",year,form,date,records:[],exams:[]});
+    if(!groups.has(id)) groups.set(id,{id,label:byPaper?(year?paperName(year,form):"第四周自编练习"):date||"日期未记录",year,form,date,records:[],exams:[]});
     return groups.get(id);
   }
-  for(const record of records) groupFor(record.attempt,record.q.year,record.q.form).records.push(record);
+  for(const record of records) groupFor(record.attempt,record.q.year??0,record.q.form).records.push(record);
   for(const exam of exams) groupFor(exam.attempt,exam.year).exams.push(exam);
   return [...groups.values()].sort((a,b)=>byPaper?b.year-a.year||a.form.localeCompare(b.form):b.date.localeCompare(a.date));
 }
@@ -256,7 +261,7 @@ function renderHistoryGroup(group,byPaper) {
   </section>`;
 }
 function renderHistory() {
-  const records=allQuestions.flatMap(q=>{
+  const records=[...byKey.values()].flatMap(q=>{
     const entries=(state.attempts[q.key]??[]).map((attempt,index)=>({q,attempt,index}));
     const draft=state.questionDrafts[q.key];
     if(draft) entries.push({q,attempt:draft,index:null});
@@ -403,7 +408,7 @@ function restoreError(id) {
   state.restored[id]=true;
   storeState();
   render();
-  notify("已移出错题本。下次点「今日练习」即可继续练习。");
+  notify(byKey.get(id).week4?"已移出错题本。可返回第四周的原专题继续练习。":"已移出错题本。下次点「今日练习」即可继续练习。");
 }
 function startQuestions(ids,{day,scheduledTasks=[]}={}) {
   const all=[...new Set(ids)].filter(id=>byKey.has(id));
@@ -413,8 +418,8 @@ function startQuestions(ids,{day,scheduledTasks=[]}={}) {
     const attempts=state.attempts[id]??[];
     const completedTask=scheduledTasks.some(task=>state.done[task.key]&&task.ids.includes(id));
     const previous=attempts.findLast(attempt=>attempt.dailyId===day.id)
-      ??attempts.findLast(attempt=>attempt.dailyId===undefined&&attempt.at===day.date&&attempt.choice)
-      ??(completedTask?attempts.at(-1):null);
+      ??(day.date?attempts.findLast(attempt=>attempt.dailyId===undefined&&attempt.at===day.date&&attempt.choice):null)
+      ??(day.date&&completedTask?attempts.at(-1):null);
     return previous?{...previous,saved:true}:null;
   }):[];
   session={mode:"question",ids:all,index:Math.max(0,results.findIndex(result=>!result)),scheduledTasks,daily:view==="plan",dailyId:day?.id,results};
@@ -448,6 +453,7 @@ function variantPaperShell(q) {
   </div>`;
 }
 function solutionText(q) {
+  if(q.week4) return `<p class="solution-text">${esc(q.solution)}</p>`;
   const solutions=q.form?regionalSolutions[q.form]:standardSolutions[q.year];
   const text=solutions?.[q.number-1]||"这道题的解法待核对。";
   return `<p class="solution-text">${esc(text)}</p>`;
@@ -481,7 +487,7 @@ function openQuestion() {
     ${complete?btn("finish-set","完成这一组","","button solid"):isLast&&result?btn("finish-set","返回未完成题","","button small"):""}
   </nav>`:"";
   openModal(`${heading(row(q))}<div class="practice-grid"><div class="practice-material">
-    ${q.form?variantPaperShell(q):paperShell()}${questionFeedback(q,result)}
+    ${q.week4?fourthWeekQuestionText(q):q.form?variantPaperShell(q):paperShell()}${questionFeedback(q,result)}
     </div><div>
     <div class="tools">${badge(q.module)} ${badge(q.kind)} ${badge(q.difficulty,"level-"+q.difficulty)}</div>
     <p class="muted">${extra?"同主题加练 · ":""}本组第 ${session.index+1} / ${session.ids.length} 道</p>
@@ -495,8 +501,8 @@ function openQuestion() {
         <div class="actions"><button class="button solid" type="submit">提交作答</button>${daily?"":btn("question-skip","先记为未答")+btn("mark-question","标记复盘",`data-id="${q.key}"`,"button small")}</div>
         <p id="draft-status" class="muted" role="status">${draft?"待提交。点「提交作答」后判分。":""}</p></form>`}
     ${dailyNavigation}</div></div>`,true);
-  if(!q.form) drawPaper();
-  else {
+  if(!q.week4&&!q.form) drawPaper();
+  else if(q.form) {
     const pane=$("#variant-stage"), img=pane?.querySelector("img");
     if(img) {
       const scroll=()=>pane.scrollTop=img.clientHeight*Number(pane.dataset.offset)/100;
@@ -642,7 +648,7 @@ function startDailyPractice(id) {
   if(!day) return;
   const scheduledTasks=dailyPracticeTasks(day);
   const assigned=scheduledTasks.flatMap(task=>task.ids);
-  const restored=Object.keys(state.restored);
+  const restored=restoredDailyIds();
   const completed=Object.keys(state.attempts).filter(key=>state.attempts[key].some(attempt=>attempt.dailyId===id));
   if(!day.mock&&!Object.hasOwn(state.dailyExtras,id)) {
     const priorDayCompleted=day.date<today()&&scheduledTasks.length&&scheduledTasks.every(task=>state.done[task.key]);
@@ -656,7 +662,8 @@ function pickDailyExtras(day,assigned) {
   const priority=preferredModule[dailyLesson[day.id-1]];
   const weak={};
   for(const [key,e] of pending()) {
-    const module=byKey.get(key)?.module;
+    const q=byKey.get(key);
+    const module=q?.week4?null:q?.module;
     if(module) weak[module]=(weak[module]||0)+1+e.misses;
   }
   const pool=allQuestions.filter(q=>available(q)&&!assigned.has(q.key)&&!last(q.key));
@@ -685,7 +692,8 @@ function printErrors() {
   <table class="paper-table"><thead><tr><th>题目与模块</th><th>错因与提醒</th><th>下次复测与记录</th></tr></thead>
   <tbody>${items.map(([id,e])=>{
     const q=byKey.get(id),attempt=last(id);
-    return `<tr><td>${link(q.form?variantSource(q):paperUrl(q.year)+"#page="+getPage(q),row(q))}<br>${q.module} · ${q.kind}<br>错 ${e.misses} 次</td>
+    const title=q.week4?row(q):link(q.form?variantSource(q):paperUrl(q.year)+"#page="+getPage(q),row(q));
+    return `<tr><td>${title}<br>${q.module} · ${q.kind}<br>错 ${e.misses} 次</td>
     <td>${esc([e.reason,e.note].filter(Boolean).join(" · ")||"________________________________")}<br><br>关键步骤 _____________________</td>
     <td>${e.stage>=3?"已攻克":e.due}<br>${attempt?`上次：${attempt.choice||"未答"}<br>`:""}□ 第一次　□ 第二次　□ 第三次</td></tr>`;
   }).join("")}</tbody></table>${items.length?"":"<p>该筛选下暂无错题。</p>"}</section>`;
@@ -724,22 +732,25 @@ async function printOriginals(button) {
   for(const [index,[id,e]] of selected.entries()) {
     button.textContent=`准备 ${index+1}/${selected.length}`;
     const q=byKey.get(id);
-    let images=[],bilingual=null;
-    const variantImage=variantQuestionImage(q);
-    if(variantImage) images=[variantImage];
-    else if(q.form&&variantForms[q.form].images?.[variantForms[q.form].pages[q.number-1]-1]) images=[variantSource(q)];
-    else if(q.form) missing++;
+    let images=[],material="";
+    if(q.week4) material=fourthWeekQuestionText(q);
     else {
-      try {bilingual=await readQuestion(q.year,q.number,getLanguage());} catch {}
-      if(!bilingual) try {images=await questionImages(q);} catch {missing++;}
+      const variantImage=variantQuestionImage(q);
+      if(variantImage) images=[variantImage];
+      else if(q.form&&variantForms[q.form].images?.[variantForms[q.form].pages[q.number-1]-1]) images=[variantSource(q)];
+      else if(q.form) missing++;
+      else {
+        try {material=(await readQuestion(q.year,q.number,getLanguage())).outerHTML;} catch {}
+        if(!material) try {images=await questionImages(q);} catch {missing++;}
+      }
     }
     sheets.push(`<section><h1>AMC 8 · 错题重做</h1><h2>${row(q)} · ${q.module}</h2>
       <p class="print-note">${q.kind} · ${q.difficulty} · 已错 ${e.misses} 次 · 第 ${index+1}/${selected.length} 道</p>
-      <div class="print-original ${images.length>1?"multi":""}">${bilingual?.outerHTML||images.map((src,i)=>`<img src="${src}" alt="${row(q)} 原题第 ${i+1} 段">`).join("")}
-      ${images.length||bilingual?"":`<p>${link(q.form?variantSource(q):paperQuestionUrl(q),"打开原卷对应页")}</p>`}</div>
+      <div class="print-original ${images.length>1?"multi":""}">${material||images.map((src,i)=>`<img src="${src}" alt="${row(q)} 原题第 ${i+1} 段">`).join("")}
+      ${images.length||material?"":`<p>${link(q.form?variantSource(q):paperQuestionUrl(q),"打开原卷对应页")}</p>`}</div>
       <div class="working-space"><p>本次答案 ______　日期 ______　复测 □ 一刷　□ 二刷　□ 三刷</p><p>我的解法</p></div>
       <p>错因提示　${esc([e.reason,e.note].filter(Boolean).join(" · ")||"________________________________")}</p>
-      <p class="print-note">${link(q.form?variantSource(q):paperQuestionUrl(q),q.form?"本卷题源":"题源：MAA 历年试题，LIVE 排版")}</p></section>`);
+      <p class="print-note">${q.week4?"题源：第四周自编练习":link(q.form?variantSource(q):paperQuestionUrl(q),q.form?"本卷题源":"题源：MAA 历年试题，LIVE 排版")}</p></section>`);
   }
   $("#print-root").innerHTML=sheets.join("");
   await Promise.all([...$("#print-root").querySelectorAll("img")].map(img=>img.decode().catch(()=>{})));
@@ -851,7 +862,7 @@ async function importState(file) {
 }
 function goDay(id,scroll=false) {
   if(!plan.some(day=>day.id===id)) return;
-  selected=id;render();
+  fourthWeekTopic=null;selected=id;render();
   if(scroll) $("#planner").scrollIntoView({block:"start",behavior:"smooth"});
 }
 document.addEventListener("click",event=>{
@@ -863,6 +874,26 @@ document.addEventListener("click",event=>{
   switch(action) {
     case "today":if(isBreak(today())) notify("1 月 16–21 日没有学习任务。");else goDay(nextDay().id,true);break;
     case "week":goDay(plan.find(d=>d.week===Number(week)).id);$("[data-week='"+week+"']")?.focus({preventScroll:true});break;
+    case "week-four":
+      fourthWeekTopic??=fourthWeek[0].id;render();
+      $("[data-action='week-four']")?.focus({preventScroll:true});break;
+    case "week-four-topic":
+      fourthWeekTopic=id;render();
+      $("[data-action='week-four-topic'][aria-current]")?.focus({preventScroll:true});break;
+    case "week-four-video":playFourthWeekVideo(Number(index));break;
+    case "week-four-practice": {
+      const topic=fourthWeek.find(item=>item.id===id);
+      if(!topic) break;
+      const key=fourthWeekKey(topic),ids=fourthWeekIds(topic);
+      startQuestions(ids,{day:{id:key},scheduledTasks:[{key,ids}]});break;
+    }
+    case "week-four-done": {
+      const topic=fourthWeek.find(item=>item.id===id);
+      if(!topic) break;
+      const key=fourthWeekKey(topic);
+      state.done[key]=!state.done[key];storeState();render();
+      $("[data-action='week-four-done']")?.focus({preventScroll:true});break;
+    }
     case "day":goDay(Number(id));$("[data-action='day'][data-id='"+id+"']")?.focus({preventScroll:true});break;
     case "done-day": {
       const day=plan.find(d=>d.id===Number(id));

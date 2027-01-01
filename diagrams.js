@@ -83,6 +83,55 @@ function drawLessonDiagrams() {
         [[74,55,2],[233,33,4]].forEach(([x,y,n])=>{for(let i=0;i<n;i++)for(let j=0;j<n;j++)box(x+i*23,y+j*23,23,23,i%2===j%2?light:"#fff");});
         label("面积 4 小格",97,139,"center");label("面积 16 小格",279,147,"center");label("边长 ×2",185,83,"center");
         break;
+      case "wk-space":
+        for(let x=88;x<=352;x+=33) line([[x,29],[x,149]],border,[2,4]);
+        for(let y=39;y<=138;y+=33) line([[88,y],[352,y]],border,[2,4]);
+        line([[220,24],[220,149]],blue);line([[88,105],[352,105]]);
+        line([[154,72],[286,72]],blue,[4,4]);ball(154,72,light,6);ball(286,72,light,6);
+        label("P′ (−2,1)",149,57,"right");label("P (2,1)",294,57);label("纵轴",226,25,"left",blue);
+        break;
+      case "wk-patterns":
+        line([[44,94],[398,94]]);
+        [4,7,10,13].forEach((n,i)=>{
+          const x=70+i*100;
+          ball(x,94,light,7);label(String(n),x,125,"center");
+          if(i<3) label("+3",x+50,80,"center",blue);
+        });
+        line([[70,69],[70,46],[370,46],[370,69]],border);label("首尾相加",220,35,"center");
+        break;
+      case "wk-data":
+        line([[72,28],[72,138],[385,138]]);
+        [0,2,4,6].forEach((n,i)=>label(String(n),72+i*90,160,"center"));
+        [8,16].forEach((n,i)=>{const y=94-i*44;line([[72,y],[342,y]],border,[4,4]);label(String(n),58,y+5,"right");});
+        line([[72,138],[162,94],[252,94],[342,50]],blue);
+        [[162,94],[252,94],[342,50]].forEach(([x,y])=>ball(x,y,light,5));
+        label("累计路程（米）",76,24);label("分钟",360,159);label("停留",207,82,"center");
+        break;
+      case "wk-factors":
+        label("3 的指数",77,33);label("2 的指数",333,33);
+        [0,1,2].forEach((power,i)=>label(String(power),160+i*60,55,"center",blue));
+        [0,1].forEach((power,row)=>{
+          label(String(power),354,83+42*row,"center",blue);
+          [0,1,2].forEach((j)=>{box(136+j*60,64+42*row,48,30,light);label(String(2**power*3**j),160+j*60,85+42*row,"center");});
+        });
+        label("2 种 × 3 种 = 6 个正因数",220,159,"center");
+        break;
+      case "wk-venn":
+        ball(165,93,"#e2ebf5",60);
+        c.save();c.globalAlpha=.63;ball(239,93,light,60);c.restore();
+        label("画画 14",109,26);label("合唱 12",244,26);
+        label("9",152,99,"center");label("5",202,99,"center");label("7",251,99,"center");
+        break;
+      case "wk-line":
+        line([[92,21],[92,146],[359,146]]);
+        [[92,125],[162,83],[232,41]].forEach(([x,y],i)=>{
+          if(i) {line([[x,146],[x,y]],border,[3,4]);label(String(i),x,167,"center");}
+          line([[92,y],[x,y]],border,[3,4]);
+        });
+        line([[92,125],[232,41]],blue);
+        [[92,125],[162,83],[232,41]].forEach(([x,y],i)=>{ball(x,y,light,5);label(`(${i},${2*i+1})`,x+12,y+8);});
+        label("y",74,25);label("x",362,149);label("每右移 1 格，升 2 格",277,95,"center",blue);
+        break;
       case "strategy":
         [[32,135,"先扫前段","#d8e9b2"],[167,135,"挑中后段","#b9dcc5"],[302,54,"回看","#e2ebf5"],[356,36,"检查","#f6ddb9"]].forEach(([x,w,s,color])=>{box(x,70,w,31,color);label(s,x+w/2,59,"center");});
         [[32,0],[167,15],[302,30],[356,36],[392,40]].forEach(([x,n])=>label(n+"′",x,125,"center"));
